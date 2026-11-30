@@ -107,7 +107,7 @@ Usunąć zależność integracji od konkretnej encji Home Assistant wpisanej na 
 
 ## Uzupełnienie konfiguracji i walidacji
 
-> **Status: częściowo zrealizowane.** Pole initial_temperature, walidacja podstawowych encji oraz ochrona przed ponowną konfiguracją tego samego termostatu są już zaimplementowane.
+> **Status: implementacja uzupełniona.** Pola konfiguracji, wartości domyślne i walidacja są uporządkowane.
 
 ### Cel
 
@@ -115,7 +115,8 @@ Dokończyć config flow tak, aby konfiguracja była spójna z funkcjami integrac
 
 ### Zakres
 
-- [ ] Dokończyć porządkowanie pól konfiguracji oraz ich wartości domyślnych.
+- [x] Uporządkować pola konfiguracji oraz ich wartości domyślne.
+- [x] Uzupełnić polskie etykiety i opis pól formularza konfiguracji.
 - [x] Udostępnić initial_temperature w formularzu i walidować zakres 5–30°C oraz krok 0,5°C.
 - [x] Dodać walidację domen i istnienia wybranych encji.
 - [x] Dodać kontrolę unikalności konfiguracji dla tego samego termostatu.
@@ -123,7 +124,7 @@ Dokończyć config flow tak, aby konfiguracja była spójna z funkcjami integrac
 
 ## Likwidacja referencji do lokalnego Home Assistant
 
-> **Status: częściowo zrealizowane.** Usunięto zakodowaną na stałe encję globalnego zapotrzebowania; pozostał przegląd pozostałych plików integracji i dokumentacji.
+> **Status: przegląd zakończony.** W repozytorium nie znaleziono pozostałych odwołań do prywatnej instancji Home Assistant.
 
 ### Cel
 
@@ -135,6 +136,8 @@ Usunąć z kodu wszystkie zależności wskazujące na konkretną, prywatną inst
 - [x] W aktualnym kodzie nie znaleziono ręcznego uwierzytelniania Authorization: Bearer ani aktywnych wywołań REST API Home Assistant.
 - [x] Usunąć nieużywane importy związane z aiohttp i klientem HTTP z sensor.py.
 - [x] Usunąć odwołania do konkretnego identyfikatora globalnego zapotrzebowania z `climate.py` i `sensor.py`; źródło wynika z konfiguracji.
-- [ ] Przejrzeć wszystkie pliki integracji pod kątem innych lokalnych identyfikatorów encji, adresów, nazw hostów, ścieżek i danych uwierzytelniających.
+- [x] Przejrzeć wszystkie pliki integracji pod kątem innych lokalnych identyfikatorów encji, adresów, nazw hostów, ścieżek i danych uwierzytelniających.
 - [x] Zachować referencje do encji wskazywanych przez użytkownika podczas konfiguracji, np. termostatu, czujnika temperatury i kontaktronu okna.
-- [ ] Sprawdzić dokumentację, przykłady konfiguracji i pliki pomocnicze pod kątem danych pochodzących z prywatnej instancji.
+- [x] Sprawdzić dokumentację, przykłady konfiguracji i pliki pomocnicze pod kątem danych pochodzących z prywatnej instancji.
+
+**Wynik przeglądu:** repozytorium zawiera dokument `DO_REALIZACJI.md`, ale nie zawiera osobnego README ani przykładów konfiguracji YAML. W kodzie i dokumentacji nie znaleziono prywatnych adresów IP, nazw hostów, lokalnych ścieżek, danych uwierzytelniających ani stałych identyfikatorów encji globalnego zapotrzebowania. Referencje do encji wybieranych w formularzu pozostają celowe.
