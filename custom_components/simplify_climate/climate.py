@@ -613,6 +613,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
             # brak danych current_temperature -> nic nie robimy (idle)
             if self._current_temperature is None:
+                self._cancel_heating_check()
                 self._hvac_action = "idle"
                 return
 
