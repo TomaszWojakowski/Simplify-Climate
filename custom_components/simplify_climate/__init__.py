@@ -10,7 +10,12 @@ async def async_setup(hass: HomeAssistant, config: dict):
     return True
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
-    """Nothing to do here, entities are added via config flow."""
-    # Przekazujemy config entry do platformy 'climate'
+    """Set up a Simplify Climate config entry."""
     await hass.config_entries.async_forward_entry_setups(entry, ["climate", "sensor"])
+    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
+
+
+async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload the integration when its options change."""
+    await hass.config_entries.async_reload(entry.entry_id)
