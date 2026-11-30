@@ -30,15 +30,15 @@ from homeassistant.helpers import entity_platform
 _LOGGER = logging.getLogger(__name__)
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    """Set up the Simple Climate platform from config flow data."""
+    """Set up the Simplify Climate platform from config flow data."""
     data = config_entry.data
-    name = data.get("name", "Simple Climate")
+    name = data.get("name", "Simplify Climate")
     climate_entity = data.get("climate_entity")
     temperature_sensor_entity = data.get("temperature_sensor_entity")
     window_sensor_entity = data.get("window_sensor_entity")
 
     # Tworzymy encję z parametrami
-    climate = SimpleClimate(
+    climate = SimplifyClimate(
         name=name,
         climate_entity=climate_entity,
         temperature_sensor_entity=temperature_sensor_entity,
@@ -50,13 +50,13 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     platform.async_register_entity_service(
         "boost",     # nazwa serwisu -> climate.boost
         {},          # brak parametrów
-        "async_boost"  # nazwa metody w klasie SimpleClimate
+        "async_boost"  # nazwa metody w klasie SimplifyClimate
     )
 
-class SimpleClimate(RestoreEntity, ClimateEntity):
+class SimplifyClimate(RestoreEntity, ClimateEntity):
     def __init__(self, name: str, climate_entity: str, temperature_sensor_entity: str, window_sensor_entity: str):
         self._name = name
-        self._unique_id = f"simple_climate_{self._name.lower().replace(' ', '_')}"
+        self._unique_id = f"simplify_climate_{self._name.lower().replace(' ', '_')}"
         self._target_temperature = float(20.0)
         self._current_temperature = float(20.0)
         self._hvac_mode = "heat"

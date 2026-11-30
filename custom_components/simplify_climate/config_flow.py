@@ -1,12 +1,12 @@
-"""Config flow for Simple Climate."""
+"""Config flow for Simplify Climate."""
 from homeassistant import config_entries
 import voluptuous as vol
 from homeassistant.helpers.selector import selector
 from homeassistant.const import CONF_ENTITY_ID
 from .const import DOMAIN
 
-class SimpleClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Simple Climate."""
+class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+    """Handle a config flow for Simplify Climate."""
 
     VERSION = 1
 
@@ -31,7 +31,7 @@ class SimpleClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         schema = vol.Schema({
             vol.Required(
                 "name",
-                description={"name": "Nazwa urządzenia", "suggested_value": "Simple Climate"}
+                description={"name": "Nazwa urządzenia", "suggested_value": "Simplify Climate"}
             ): str,
             vol.Required(
                 "climate_entity",

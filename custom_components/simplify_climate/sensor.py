@@ -21,9 +21,9 @@ from homeassistant.core import callback
 from math import isclose
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    """Set up the Simple Climate platform from config flow data."""
+    """Set up the Simplify Climate platform from config flow data."""
     data = config_entry.data
-    name = data.get("name", "Simple Climate")
+    name = data.get("name", "Simplify Climate")
     climate_entity = data.get("climate_entity")
 
     # Tworzymy encję z parametrami
@@ -48,9 +48,9 @@ class ClimateHeatingEntity(SensorEntity):
     def __init__(self, name: str, climate_entity: str, sensor_type: str):
         self._sensor_type = sensor_type.lower().replace(' ', '_')
         self._external_climate = climate_entity
-        self._simple_climate = None
+        self._simplify_climate = None
         self._attr_name = name + " " + sensor_type
-        self._attr_unique_id = f"simple_climate_heating_{self._attr_name.lower().replace(' ', '_')}"
+        self._attr_unique_id = f"simplify_climate_heating_{self._attr_name.lower().replace(' ', '_')}"
         self._attr_native_unit_of_measurement = "°C"
         self._attr_device_class = SensorDeviceClass.TEMPERATURE
         self._attr_state_class = SensorStateClass.MEASUREMENT
@@ -68,10 +68,10 @@ class ClimateHeatingEntity(SensorEntity):
         signal = self._external_climate + "update_signal"
         self._unsub = async_dispatcher_connect(self.hass, signal, self._handle_update)
 
-        self._simple_climate = self._find_simple_climate_entity()
+        self._simplify_climate = self._find_simplify_climate_entity()
         # jeśli nie znaleziono, ustaw retry co np. 5 sekund
-        if not self._simple_climate:
-            self.hass.loop.call_later(5, self._retry_find_simple_climate_entity)
+        if not self._simplify_climate:
+            self.hass.loop.call_later(5, self._retry_find_simplify_climate_entity)
 
     async def async_will_remove_from_hass(self) -> None:
         if self._unsub:
@@ -121,9 +121,9 @@ class ClimateHeatingEntity(SensorEntity):
 
     def _calc_native_value(self):
         try:
-            climate = self.hass.states.get(self._simple_climate)
+            climate = self.hass.states.get(self._simplify_climate)
             if climate is None:
-                self._info = "nie znaleziono encji " + self._simple_climate
+                self._info = "nie znaleziono encji " + self._simplify_climate
                 return None
             temp = climate.attributes.get("current_temperature")
             hvac = climate.attributes.get("hvac_action")
@@ -175,7 +175,7 @@ class ClimateHeatingEntity(SensorEntity):
     def native_value(self) -> float | None:
         return self._value
         
-    def _find_simple_climate_entity(self):
+    def _find_simplify_climate_entity(self):
         try:
             for entity in self.hass.states.async_entity_ids("climate"):
                 state_obj = self.hass.states.get(entity)
@@ -186,7 +186,7 @@ class ClimateHeatingEntity(SensorEntity):
         return None
 
     def _retry_find_other_entity(self):
-        self._simple_climate = self._find_simple_climate_entity()
-        if not self._simple_climate:
+        self._simplify_climate = self._find_simplify_climate_entity()
+        if not self._simplify_climate:
             # jeśli nadal nie znaleziono, możesz spróbować ponownie
             self.hass.loop.call_later(5, self._retry_find_other_entity)

@@ -1,8 +1,8 @@
-"""Simple Climate integration - init file."""
+"""Simplify Climate integration - init file."""
 
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
-from .climate import SimpleClimate
+from .climate import SimplifyClimate
 from .const import DOMAIN
 
 async def async_setup(hass: HomeAssistant, config: dict):
