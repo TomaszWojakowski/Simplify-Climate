@@ -8,9 +8,7 @@
         "error": {
           "entity_not_found": "Wybrana encja nie istnieje lub nie jest obecnie dostępna w Home Assistant.",
           "invalid_entity_domain": "Wybrano encję z nieprawidłowej domeny.",
-          "invalid_initial_temperature": "Temperatura początkowa musi mieścić się w zakresie 5–30°C i zmieniać się co 0,5°C.",
-          "invalid_entity_domain": "Wybrano encję z nieprawidłowej domeny.",
-          "entity_not_found": "Wybrana encja nie istnieje lub nie jest obecnie dostępna w Home Assistant."
+          "invalid_initial_temperature": "Temperatura początkowa musi mieścić się w zakresie 5–30°C i zmieniać się co 0,5°C."
         }
       }
     }
