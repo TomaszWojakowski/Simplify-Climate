@@ -20,22 +20,22 @@ Trend temperatury jest wykorzystywany wyłącznie wewnętrznie. Nie jest udostę
 2. **Monitorowanie temperatury — częściowo zrobione**
    - Trend jest obliczany z próbek z ostatnich 10 minut.
    - Zamiast Recordera i regresji liniowej zastosowano różnicę temperatury między pierwszą i ostatnią próbką podzieloną przez czas, w °C/min.
-   - Próbki są przechowywane w pamięci konkretnej instancji termostatu; dopisywane są przy zmianie temperatury oraz podczas wywołań kontrolnych.
+   - Próbki są przechowywane w pamięci konkretnej instancji termostatu; dopisywane są przy zmianie temperatury oraz cyklicznie co minutę podczas diagnostyki.
    - Trend nie jest wystawiany w Home Assistant.
-   - **Do dopracowania:** obsługa sytuacji, w której trendu początkowego lub bieżącego nie można obliczyć z dostępnych próbek.
+   - Brak wystarczających próbek nie kończy diagnostyki: kontrola jest ponawiana, a brakujący trend początkowy jest uzupełniany przy pierwszej dostępnej okazji.
 
 3. **Ocena po 30 minutach — częściowo zrobione**
    - Pierwsza kontrola następuje po 30 minutach, kolejne co 30 minut, jeśli diagnostyka jest kontynuowana.
    - Sprawdzane jest, czy termostat nadal zgłasza aktywne grzanie.
    - Wzrost temperatury o co najmniej 0,1°C powinien kończyć kontrolę bez błędu.
    - Przy braku wzrostu oceniany jest trend: dodatni lub poprawiający się oznacza kontynuację obserwacji, a ujemny niepoprawiający się względem początkowego oznacza nieskuteczne ogrzewanie.
-   - **Do poprawy:** kod używa warunku wzrostu ściśle większego niż 0,1°C, a wymaganie mówi o co najmniej 0,1°C.
-   - **Do poprawy:** płaski trend, który nie spełnia żadnej z gałęzi decyzyjnych, nie planuje obecnie kolejnej kontroli. Należy ustalić i wdrożyć jednoznaczne zachowanie.
+   - Wzrost temperatury o co najmniej 0,1°C kończy kontrolę bez błędu.
+   - Płaski trend (0) zachowuje oryginalną logikę Node-RED: jeżeli nie spełnia żadnej z dwóch gałęzi decyzyjnych, bieżąca diagnostyka kończy się bez błędu i bez kolejnego timera. To zachowanie jest świadomie zachowane; nie jest traktowane jako brakująca obsługa.
 
 4. **Reakcja na nieskuteczne ogrzewanie — częściowo zrobione**
    - Integracja ustawia wewnętrzny stan błędu i wyłącza grzanie danego termostatu.
    - Błąd jest obecnie dostępny jako atrybuty encji climate (error, error_message).
-   - **Do zrobienia:** udostępnić błąd jako osobną encję binary_sensor, zgodnie z pierwotnym założeniem.
+   - Błąd jest udostępniony również jako osobna encja binary_sensor z klasą problemu; atrybut error_message zawiera opis błędu.
    - **Opcjonalnie poza integracją:** skonfigurować Node-RED do wysyłania powiadomienia na podstawie stanu błędu.
 
 5. **Kasowanie błędu — zrobione w podstawowym zakresie**
@@ -48,12 +48,13 @@ Trend temperatury jest wykorzystywany wyłącznie wewnętrznie. Nie jest udostę
 - [x] Bez Recordera i NumPy w mechanizmie trendu w climate.py.
 - [x] Kontrola i stan błędu są niezależne dla każdej instancji termostatu.
 - [x] Trend nie jest wystawiany jako osobna encja ani atrybut.
-- [ ] Dokończyć obsługę brakujących próbek i płaskiego trendu.
-- [ ] Ujednolicić próg wzrostu temperatury z wymaganiem „co najmniej 0,1°C”.
-- [ ] Udostępnić błąd jako binary_sensor.
-- [ ] Zweryfikować pełne zastąpienie logiki Node-RED. Node-RED może odbierać stan błędu i wysyłać powiadomienia, ale nie powinien sam diagnozować problemu ani wyłączać termostatu.
+- [x] Obsłużyć brakujące próbki przez cykliczne próbkowanie i ponawianie kontroli.
+- [x] Ujednolicić próg wzrostu temperatury z wymaganiem „co najmniej 0,1°C”.
+- [x] Zachować oryginalne zachowanie płaskiego trendu z Node-RED.
+- [x] Udostępnić błąd jako binary_sensor.
+- [x] Przenieść diagnozowanie i wyłączanie grzania do integracji. Node-RED może jedynie odbierać stan błędu i wysyłać powiadomienia.
 
-**Restart Home Assistant:** próbki są przechowywane w pamięci instancji i nie są odtwarzane po restarcie. Trend musi zostać zebrany ponownie. Brak historii nie jest traktowany jako trend zerowy ani samodzielna podstawa do zgłoszenia błędu.
+**Restart Home Assistant:** próbki są przechowywane w pamięci instancji i nie są odtwarzane po restarcie. Trend musi zostać zebrany ponownie; do tego czasu diagnostyka ponawia kontrolę i nie traktuje braku historii jako trendu zerowego ani samodzielnej podstawy do zgłoszenia błędu. Stan zgłoszonego błędu jest przywracany z atrybutów encji climate i widoczny również w binary_sensor.
 
 ### Parametry mechanizmu
 
@@ -63,7 +64,7 @@ Trend temperatury jest wykorzystywany wyłącznie wewnętrznie. Nie jest udostę
 | Trend początkowy | osobny timer po 10 minutach |
 | Pierwsza kontrola skuteczności | 30 minut od rozpoczęcia grzania |
 | Kolejne kontrole | co 30 minut, gdy kontrola jest kontynuowana |
-| Zbieranie próbek | przy zmianie temperatury oraz podczas wywołań kontrolnych |
+| Zbieranie próbek | przy zmianie temperatury oraz co minutę podczas diagnostyki |
 | Minimalny wymagany wzrost | 0,1°C |
 
 ## Rozdzielenie temperatury zadanej i temperatury według planu
