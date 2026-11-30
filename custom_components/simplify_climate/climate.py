@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.const import ATTR_TEMPERATURE, STATE_UNAVAILABLE, STATE_UNKNOWN
 from datetime import datetime, timedelta
+from uuid import uuid4
 import numpy as np
 import homeassistant.helpers.event as event
 from homeassistant.components.sensor import (
@@ -82,6 +83,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_initial_temperature = None
         self._heating_check_last_trend = 0.0
         self._heating_check_unsub = None
+        self._heating_check_id = None
         self._heating_error_active = False
         self._unsub_check_climate = None
         self._started = False
@@ -346,14 +348,32 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if callable(self._heating_check_unsub):
             self._heating_check_unsub()
         self._heating_check_unsub = None
+        self._heating_check_id = None
 
     def _schedule_heating_check(self):
         self._cancel_heating_check()
-        if self._heating_check_enabled and self._hvac_action == "heating" and not self._heating_error_active:
-            self._heating_check_unsub = async_call_later(self.hass, 30 * 60, self._async_check_heating)
+        if (
+            self._heating_check_enabled
+            and self._hvac_action == "heating"
+            and not self._heating_error_active
+            and self._heating_check_id is not None
+        ):
+            check_id = self._heating_check_id
+            self._heating_check_unsub = async_call_later(
+                self.hass,
+                30 * 60,
+                lambda now: self.hass.async_create_task(
+                    self._async_check_heating(now, check_id)
+                ),
+            )
 
     async def _async_begin_heating_check(self):
-        if not self._heating_check_enabled or self._heating_error_active or self._current_temperature is None:
+        if (
+            not self._heating_check_enabled
+            or self._heating_error_active
+            or self._current_temperature is None
+            or self._heating_check_id is None
+        ):
             return
         self._heating_check_initial_temperature = self._current_temperature
         try:
@@ -372,14 +392,16 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if self._hvac_action == "off" and self._hvac_mode == "heat":
             self._hvac_action = "idle"
 
-    async def _async_check_heating(self, now):
+    async def _async_check_heating(self, now, check_id):
+        if check_id != self._heating_check_id:
+            return
         self._heating_check_unsub = None
         if not self._heating_check_enabled or self._heating_error_active or self._hvac_action != "heating":
             return
         if self._current_temperature is None or self._heating_check_initial_temperature is None:
             return
 
-        if self._current_temperature >= self._heating_check_initial_temperature + 0.1:
+        if self._current_temperature > self._heating_check_initial_temperature + 0.1:
             self._heating_check_initial_temperature = None
             self.synchronize_ha()
             return
@@ -392,8 +414,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return
 
         if trend > 0 or trend > self._heating_check_last_trend:
-            # Zachowaj temperaturę początkową, aby drugi pomiar nadal oceniał
-            # wzrost względem chwili rozpoczęcia grzania.
+            # Start another 30-minute stage from the current temperature,
+            # matching the original Node-RED flow.
+            self._heating_check_initial_temperature = self._current_temperature
             self._heating_check_last_trend = trend
             self._schedule_heating_check()
             self.synchronize_ha()
@@ -404,11 +427,13 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             self._error_message = "Termostat nie grzeje"
             self._heating_error_active = True
             self._heating_check_initial_temperature = None
+            self._hvac_mode = "off"
             self.heat_off()
             self.synchronize_ha()
             return
 
-        self._schedule_heating_check()
+        # A flat trend without improvement matches neither Node-RED branch.
+        # End this check without declaring a heating failure.
 
     def heat_off(self):
         self._cancel_heating_check()
@@ -433,6 +458,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self.external_climate_set_temperature(30)
         self._valve_open = True
         if self._heating_check_enabled:
+            self._heating_check_id = uuid4().hex
             self.hass.async_create_task(self._async_begin_heating_check())
 
     def _main_heating(self):
