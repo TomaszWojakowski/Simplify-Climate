@@ -1,4 +1,4 @@
-"""Config flow for Simplify Climate."""
+""""Config flow for Simplify Climate."""
 
 import math
 
@@ -139,11 +139,8 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
     """Handle options for an existing Simplify Climate entry."""
 
-    def __init__(self, config_entry):
-        self.config_entry = config_entry
-
     async def async_step_init(self, user_input=None):
-        """Manage integration options."""
+        """Manage options for an existing config entry."""
         if user_input is not None:
             global_heating_entity = user_input.get("global_heating_entity")
             if global_heating_entity:
