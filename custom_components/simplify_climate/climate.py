@@ -21,6 +21,7 @@ from homeassistant.helpers.dispatcher import (
     async_dispatcher_connect,
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.core import callback
 from math import isclose
 import asyncio
 from homeassistant.helpers import entity_platform
@@ -52,7 +53,8 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         initial_temperature=initial_temperature,
         heating_check_enabled=heating_check_enabled,
     )
-    async_add_entities([climate])
+    planned_climate = PlannedTemperatureClimate(climate, name)
+    async_add_entities([climate, planned_climate])
 
     platform = entity_platform.async_get_current_platform()
     platform.async_register_entity_service(
@@ -72,10 +74,13 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         initial_temperature: float = DEFAULT_INITIAL_TEMPERATURE,
         heating_check_enabled: bool = DEFAULT_HEATING_CHECK_ENABLED,
     ):
-        self._name = name
-        self._unique_id = f"simplify_climate_{self._name.lower().replace(' ', '_')}"
+        self._name = f"{name} Temperatura zadana"
+        # Zachowujemy dotychczasowy unique_id, aby nie zmienić entity_id
+        # istniejącej encji przy aktualizacji integracji.
+        self._unique_id = f"simplify_climate_{name.lower().replace(' ', '_')}"
         self._initial_temperature = float(initial_temperature)
         self._target_temperature = self._initial_temperature
+        self._planned_temperature = self._initial_temperature
         self._current_temperature = None
         self._hvac_mode = "heat"
         self._hvac_modes = ["heat", "off"]
@@ -122,6 +127,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             "error": self._error,
             "error_message": self._error_message,
             "heating_check_enabled": self._heating_check_enabled,
+            "temperature_role": "target",
         }
 
     @property
@@ -151,6 +157,23 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     @property
     def target_temperature(self):
         return self._target_temperature
+
+    @property
+    def planned_temperature(self):
+        return self._planned_temperature
+
+    async def async_set_planned_temperature(self, temperature):
+        """Apply a new plan value and always reapply it to the target."""
+        temperature = float(temperature)
+        target_changed = not isclose(
+            temperature, self._target_temperature, abs_tol=0.001
+        )
+        self._planned_temperature = temperature
+        if target_changed:
+            self._clear_heating_error()
+            self._target_temperature = temperature
+        # An explicit plan application always re-evaluates the controller.
+        self.validate_and_write_to_ha()
 
     @property
     def hvac_mode(self):
@@ -757,3 +780,84 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             event.data.get("old_state"),
             event.data.get("new_state"),
         )
+
+
+class PlannedTemperatureClimate(RestoreEntity, ClimateEntity):
+    """Expose the planned temperature while sharing the target climate controller."""
+
+    def __init__(self, controller: SimplifyClimate, name: str):
+        self._controller = controller
+        self._attr_unique_id = f"{controller.unique_id}_planned_temperature"
+        self._attr_name = f"{name} Temperatura według planu"
+        self._unsub_controller = None
+
+    @property
+    def temperature_unit(self):
+        return self._controller.temperature_unit
+
+    @property
+    def current_temperature(self):
+        return self._controller.current_temperature
+
+    @property
+    def target_temperature(self):
+        return self._controller.planned_temperature
+
+    @property
+    def hvac_mode(self):
+        return self._controller.hvac_mode
+
+    @property
+    def hvac_modes(self):
+        return self._controller.hvac_modes
+
+    @property
+    def hvac_action(self):
+        return self._controller.hvac_action
+
+    @property
+    def supported_features(self):
+        return ClimateEntityFeature.TARGET_TEMPERATURE
+
+    @property
+    def extra_state_attributes(self):
+        attributes = dict(self._controller.extra_state_attributes)
+        attributes["temperature_role"] = "planned"
+        return attributes
+
+    async def async_set_temperature(self, **kwargs):
+        temperature = kwargs.get("temperature")
+        if temperature is not None:
+            await self._controller.async_set_planned_temperature(temperature)
+            self.async_write_ha_state()
+
+    async def async_set_hvac_mode(self, hvac_mode):
+        await self._controller.async_set_hvac_mode(hvac_mode)
+
+    async def async_boost(self):
+        await self._controller.async_boost()
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if last_state is not None:
+            restored_temperature = self._controller._parse_sensor_state(
+                last_state.attributes.get("temperature")
+            )
+            if restored_temperature is not None:
+                self._controller._planned_temperature = restored_temperature
+
+        signal = self._controller._external_climate + "update_signal"
+        self._unsub_controller = async_dispatcher_connect(
+            self.hass, signal, self._handle_controller_update
+        )
+        self.async_write_ha_state()
+
+    @callback
+    def _handle_controller_update(self):
+        self.async_write_ha_state()
+
+    async def async_will_remove_from_hass(self):
+        if callable(self._unsub_controller):
+            self._unsub_controller()
+            self._unsub_controller = None

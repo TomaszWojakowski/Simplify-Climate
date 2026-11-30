@@ -76,6 +76,7 @@ class SimplifyClimateHeatingError(BinarySensorEntity):
             if (
                 state is None
                 or state.attributes.get("external_climate") != self._external_climate
+                or state.attributes.get("temperature_role", "target") != "target"
             ):
                 continue
 

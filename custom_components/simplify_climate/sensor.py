@@ -192,7 +192,11 @@ class ClimateHeatingEntity(SensorEntity):
         try:
             for entity in self.hass.states.async_entity_ids("climate"):
                 state_obj = self.hass.states.get(entity)
-                if state_obj and state_obj.attributes.get("external_climate") == self._external_climate:
+                if (
+                    state_obj
+                    and state_obj.attributes.get("external_climate") == self._external_climate
+                    and state_obj.attributes.get("temperature_role", "target") == "target"
+                ):
                     return entity
         except:
             pass
