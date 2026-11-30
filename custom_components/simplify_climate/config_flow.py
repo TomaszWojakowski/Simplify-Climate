@@ -14,6 +14,10 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    @staticmethod
+    def async_get_options_flow(config_entry):
+        return SimplifyClimateOptionsFlow(config_entry)
+
     async def async_step_user(self, user_input=None):
         """Initial step for config flow."""
         errors = {}
@@ -117,3 +121,23 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=schema,
             errors=errors,
         )
+
+
+
+class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
+    """Options flow for an existing Simplify Climate entry."""
+
+    def __init__(self, config_entry):
+        self.config_entry = config_entry
+
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+
+        schema = vol.Schema({
+            vol.Optional(
+                "heating_check_enabled",
+                default=self.config_entry.options.get("heating_check_enabled", True),
+            ): bool,
+        })
+        return self.async_show_form(step_id="init", data_schema=schema)
