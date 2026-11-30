@@ -107,7 +107,7 @@ Usunąć zależność integracji od konkretnej encji Home Assistant wpisanej na 
 
 ## Uzupełnienie konfiguracji i walidacji
 
- > **Status: implementacja uzupełniona.** Pola konfiguracji, wartości domyślne i walidacja są uporządkowane.
+> **Status: implementacja uzupełniona.** Pola konfiguracji, wartości domyślne i walidacja są uporządkowane.
 
 ### Cel
 
@@ -124,7 +124,7 @@ Dokończyć config flow tak, aby konfiguracja była spójna z funkcjami integrac
 
 ## Likwidacja referencji do lokalnego Home Assistant
 
- > **Status: przegląd zakończony.** W repozytorium nie znaleziono pozostałych odwołań do prywatnej instancji Home Assistant.
+> **Status: przegląd zakończony.** W repozytorium nie znaleziono pozostałych odwołań do prywatnej instancji Home Assistant.
 
 ### Cel
 
