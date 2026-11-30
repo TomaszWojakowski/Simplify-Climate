@@ -1,7 +1,11 @@
 """Config flow for Simplify Climate."""
+
+import math
+
 from homeassistant import config_entries
 import voluptuous as vol
 from homeassistant.helpers.selector import selector
+
 from .const import DOMAIN
 
 
@@ -12,15 +16,69 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input=None):
         """Initial step for config flow."""
-        if user_input is not None:
-            user_input["initial_temperature"] = float(
-                user_input.get("initial_temperature", 20.0)
-            )
+        errors = {}
 
-            return self.async_create_entry(
-                title=user_input["name"],
-                data=user_input
-            )
+        if user_input is not None:
+            # Check entity IDs, their domains and whether they currently exist.
+            entities = {
+                "climate_entity": "climate",
+                "temperature_sensor_entity": "sensor",
+                "window_sensor_entity": "binary_sensor",
+            }
+
+            for field, expected_domain in entities.items():
+                entity_id = user_input.get(field)
+                if not entity_id:
+                    if field == "window_sensor_entity":
+                        continue
+                    errors[field] = "entity_not_found"
+                    continue
+
+                actual_domain = entity_id.partition(".")[0]
+                if actual_domain != expected_domain:
+                    errors[field] = "invalid_entity_domain"
+                elif self.hass.states.get(entity_id) is None:
+                    errors[field] = "entity_not_found"
+
+            # Accept only finite temperatures from 5 to 30°C in 0.5°C steps.
+            try:
+                initial_temperature = float(user_input.get("initial_temperature", 20.0))
+                valid_temperature = (
+                    math.isfinite(initial_temperature)
+                    and 5 <= initial_temperature <= 30
+                    and math.isclose(
+                        (initial_temperature - 5) * 2,
+                        round((initial_temperature - 5) * 2),
+                        abs_tol=1e-8,
+                    )
+                )
+            except (TypeError, ValueError):
+                valid_temperature = False
+                initial_temperature = 20.0
+
+            if not valid_temperature:
+                errors["initial_temperature"] = "invalid_initial_temperature"
+
+            if not errors:
+                climate_entity = user_input["climate_entity"]
+
+                # Also detect entries created before this unique ID was introduced.
+                if any(
+                    entry.data.get("climate_entity") == climate_entity
+                    for entry in self._async_current_entries()
+                ):
+                    return self.async_abort(reason="already_configured")
+
+                await self.async_set_unique_id(climate_entity)
+                self._abort_if_unique_id_configured()
+
+                return self.async_create_entry(
+                    title=user_input["name"],
+                    data={
+                        **user_input,
+                        "initial_temperature": initial_temperature,
+                    },
+                )
 
         schema = vol.Schema({
             vol.Required(
@@ -54,4 +112,8 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }),
         })
 
-        return self.async_show_form(step_id="user", data_schema=schema)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=schema,
+            errors=errors,
+        )
