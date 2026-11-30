@@ -262,6 +262,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 self._error = last_state.attributes.get("error", False) is True
                 self._error_message = last_state.attributes.get("error_message", "") or ""
                 self._heating_error_active = self._error
+                if self._heating_error_active:
+                    self._hvac_mode = "off"
 
         # sensor temperatury
         if (self._external_temp_sensor is not None):
@@ -369,20 +371,24 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 ),
             )
 
-    async def _async_begin_heating_check(self):
+    async def _async_begin_heating_check(self, check_id):
         if (
             not self._heating_check_enabled
             or self._heating_error_active
             or self._current_temperature is None
-            or self._heating_check_id is None
+            or check_id != self._heating_check_id
         ):
             return
-        self._heating_check_initial_temperature = self._current_temperature
+        initial_temperature = self._current_temperature
         try:
-            self._heating_check_last_trend = await self.calculate_trend_from(self._external_temp_sensor, 10)
+            initial_trend = await self.calculate_trend_from(self._external_temp_sensor, 10)
         except Exception:
-            self._heating_check_last_trend = 0.0
+            initial_trend = 0.0
             _LOGGER.exception("Nie udało się odczytać początkowego trendu temperatury dla %s", self.entity_id)
+        if check_id != self._heating_check_id or self._hvac_action != "heating":
+            return
+        self._heating_check_initial_temperature = initial_temperature
+        self._heating_check_last_trend = initial_trend
         self._schedule_heating_check()
 
     def _clear_heating_error(self):
@@ -461,7 +467,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._valve_open = True
         if self._heating_check_enabled:
             self._heating_check_id = uuid4().hex
-            self.hass.async_create_task(self._async_begin_heating_check())
+            self.hass.async_create_task(
+                self._async_begin_heating_check(self._heating_check_id)
+            )
 
     def _main_heating(self):
         try:
