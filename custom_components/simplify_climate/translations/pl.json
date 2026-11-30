@@ -12,5 +12,18 @@
         }
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Ustawienia Simplify Climate",
+        "data": {
+          "heating_check_enabled": "Kontrola skuteczności grzania"
+        },
+        "description": {
+          "init": "Włącz lub wyłącz automatyczną kontrolę skuteczności ogrzewania."
+        }
+      }
+    }
   }
 }

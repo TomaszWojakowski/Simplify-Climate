@@ -4,15 +4,13 @@ from homeassistant.components.climate import ClimateEntity
 from homeassistant.components.climate.const import ClimateEntityFeature
 
 import logging
-from homeassistant.helpers.event import async_track_state_change_event
+from collections import deque
+from homeassistant.helpers.event import async_track_state_change_event, async_call_later
+from homeassistant.util import dt as dt_util
 
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.const import ATTR_TEMPERATURE, STATE_UNAVAILABLE, STATE_UNKNOWN
 from datetime import datetime, timedelta
-import aiohttp
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
-import json
-import numpy as np
 import homeassistant.helpers.event as event
 from homeassistant.components.sensor import (
     SensorEntity,
@@ -37,6 +35,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     temperature_sensor_entity = data.get("temperature_sensor_entity")
     window_sensor_entity = data.get("window_sensor_entity")
     initial_temperature = data.get("initial_temperature", 20.0)
+    heating_check_enabled = config_entry.options.get("heating_check_enabled", True)
 
     # Tworzymy encję z parametrami
     climate = SimplifyClimate(
@@ -45,6 +44,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         temperature_sensor_entity=temperature_sensor_entity,
         window_sensor_entity=window_sensor_entity,
         initial_temperature=initial_temperature,
+        heating_check_enabled=heating_check_enabled,
     )
     async_add_entities([climate])
 
@@ -56,7 +56,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     )
 
 class SimplifyClimate(RestoreEntity, ClimateEntity):
-    def __init__(self, name: str, climate_entity: str, temperature_sensor_entity: str, window_sensor_entity: str, initial_temperature: float = 20.0):
+    def __init__(self, name: str, climate_entity: str, temperature_sensor_entity: str, window_sensor_entity: str, initial_temperature: float = 20.0, heating_check_enabled: bool = True):
         self._name = name
         self._unique_id = f"simplify_climate_{self._name.lower().replace(' ', '_')}"
         self._initial_temperature = float(initial_temperature)
@@ -76,7 +76,16 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_started = None
         self._error = False
         self._error_message = ""
-        self._trend = 0
+        self._heating_check_enabled = heating_check_enabled
+        self._heating_check_initial_temperature = None
+        self._heating_check_last_trend = 0.0
+        self._heating_check_unsub = None
+        self._heating_initial_trend_unsub = None
+        self._temperature_samples = deque()
+        self._heating_check_id = None
+        self._heating_check_generation = 0
+        self._heating_error_active = False
+        self._unsub_check_climate = None
         self._started = False
         self._lock = asyncio.Lock()
         self._last_external_climate_set_temperature = datetime.now()
@@ -93,12 +102,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             "heating_started": self._heating_started,
             "error": self._error,
             "error_message": self._error_message,
-            "trend": self._trend,
+            "heating_check_enabled": self._heating_check_enabled,
         }
-
-    @property
-    def trend(self):
-        return self._trend
 
     @property
     def unique_id(self) -> str:
@@ -133,10 +138,11 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         return self._hvac_mode
     
     async def async_set_hvac_mode(self, hvac_mode):
-        if hvac_mode is not None:
-            if hvac_mode in self._hvac_modes:
-                self._hvac_mode = hvac_mode
-                self.validate_and_write_to_ha()
+        if hvac_mode is not None and hvac_mode in self._hvac_modes:
+            if hvac_mode == "heat" and self._hvac_mode != "heat":
+                self._clear_heating_error()
+            self._hvac_mode = hvac_mode
+            self.validate_and_write_to_ha()
 
     @property
     def hvac_modes(self):
@@ -148,8 +154,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     async def async_set_temperature(self, **kwargs):
         temperature = kwargs.get("temperature")
-        if temperature is not None:
-            self._target_temperature = temperature
+        if temperature is not None and not isclose(float(temperature), float(self._target_temperature), abs_tol=0.001):
+            self._clear_heating_error()
+            self._target_temperature = float(temperature)
             self.validate_and_write_to_ha()
 
     async def _external_temp_sensor_changed(self, entity_id, old_state, new_state):
@@ -177,6 +184,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
         # zapisz wartość lokalnie i zaktualizuj stan encji climate
         self._current_temperature = new_val
+        self._record_temperature_sample(new_val)
 
         # odśwież HA (zwróć uwagę: nie blokuje)
         self.validate_and_write_to_ha()
@@ -236,6 +244,10 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 _LOGGER.exception("Błąd przy odsubskrybowaniu listenera czujnika okna: %s", err)
             finally:
                 self._unsub_external_window_sensor = None
+        self._cancel_heating_check()
+        if callable(self._unsub_check_climate):
+            self._unsub_check_climate()
+            self._unsub_check_climate = None
 
 
     async def async_added_to_hass(self):
@@ -247,12 +259,20 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             restored_temperature = self._parse_sensor_state(last_state.attributes.get("temperature"))
             if restored_temperature is not None:
                 self._target_temperature = restored_temperature
+            if self._heating_check_enabled:
+                self._error = last_state.attributes.get("error", False) is True
+                self._error_message = last_state.attributes.get("error_message", "") or ""
+                self._heating_error_active = self._error
+                if self._heating_error_active:
+                    self._hvac_mode = "off"
 
         # sensor temperatury
         if (self._external_temp_sensor is not None):
             temp_state = self.hass.states.get(self._external_temp_sensor)
             if temp_state:
                 self._current_temperature = self._parse_sensor_state(temp_state.state)
+                if self._current_temperature is not None:
+                    self._record_temperature_sample(self._current_temperature)
             self._unsub_external_temp_sensor = async_track_state_change_event(
                 self.hass,
                 self._external_temp_sensor,
@@ -274,18 +294,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         # wymuś odświeżenie encji w HA (pokaże atrybuty)
         self.validate_and_write_to_ha()
 
-        # dodaj wywołanie weryfikacji grzania
-        event.async_track_time_interval(
-            self.hass,
-            self.verify_heating,  # metoda do wywołania
-            timedelta(seconds=10)
-        )
-
-        # dodaj wywołanie sprawdzenia czy jest na climate ustawiona odpowiednia temperatura
-        event.async_track_time_interval(
-            self.hass,
-            self.check_climate,  # metoda do wywołania
-            timedelta(seconds=5)
+        self._unsub_check_climate = event.async_track_time_interval(
+            self.hass, self.check_climate, timedelta(seconds=5)
         )
 
     def external_climate_set_temperature(self, new_temp):
@@ -331,33 +341,180 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             self._last_external_climate_set_temperature = datetime.now()
 
     async def async_boost(self):
-        if (self._hvac_action == "heating"):
+        if self._hvac_action == "heating":
             return
-        if (self._current_temperature > self._target_temperature):
+        if self._current_temperature is None or self._current_temperature > self._target_temperature:
             return
+        self._clear_heating_error()
         self.heat_start()
         self.synchronize_ha()
 
+    def _cancel_heating_check(self):
+        if callable(self._heating_check_unsub):
+            self._heating_check_unsub()
+        self._heating_check_unsub = None
+        if callable(self._heating_initial_trend_unsub):
+            self._heating_initial_trend_unsub()
+        self._heating_initial_trend_unsub = None
+        self._temperature_samples.clear()
+        self._heating_check_generation += 1
+        self._heating_check_id = None
+
+    def _schedule_heating_check(self):
+        if callable(self._heating_check_unsub):
+            self._heating_check_unsub()
+        self._heating_check_unsub = None
+        if (
+            self._heating_check_enabled
+            and self._hvac_action == "heating"
+            and not self._heating_error_active
+            and self._heating_check_id is not None
+        ):
+            check_id = self._heating_check_id
+            self._heating_check_unsub = async_call_later(
+                self.hass,
+                30 * 60,
+                lambda now: self.hass.async_create_task(
+                    self._async_check_heating(now, check_id)
+                ),
+            )
+
+    async def _async_begin_heating_check(self, check_id):
+        if (
+            not self._heating_check_enabled
+            or self._heating_error_active
+            or self._current_temperature is None
+            or check_id != self._heating_check_id
+        ):
+            return
+
+        self._heating_check_initial_temperature = self._current_temperature
+        self._heating_check_last_trend = None
+        self._temperature_samples.clear()
+        self._record_temperature_sample(self._current_temperature)
+        self._schedule_initial_trend_calculation(check_id)
+        self._schedule_heating_check()
+
+    def _schedule_initial_trend_calculation(self, check_id):
+        if callable(self._heating_initial_trend_unsub):
+            self._heating_initial_trend_unsub()
+        self._heating_initial_trend_unsub = async_call_later(
+            self.hass,
+            10 * 60,
+            lambda now: self.hass.async_create_task(
+                self._async_calculate_initial_trend(now, check_id)
+            ),
+        )
+
+    async def _async_calculate_initial_trend(self, now, check_id):
+        self._heating_initial_trend_unsub = None
+        if (
+            check_id != self._heating_check_id
+            or not self._heating_check_enabled
+            or self._heating_error_active
+            or self._hvac_action != "heating"
+        ):
+            return
+
+        if self._current_temperature is not None:
+            self._record_temperature_sample(self._current_temperature)
+        trend = self._calculate_temperature_trend(10)
+        if trend is None:
+            _LOGGER.debug(
+                "Za mało danych do obliczenia początkowego trendu temperatury dla %s",
+                self.entity_id,
+            )
+            return
+
+        self._heating_check_last_trend = trend
+        _LOGGER.debug(
+            "Początkowy trend temperatury dla %s: %.4f °C/min",
+            self.entity_id,
+            trend,
+        )
+
+    def _clear_heating_error(self):
+        self._error = False
+        self._error_message = ""
+        self._heating_error_active = False
+        self._heating_check_initial_temperature = None
+        self._cancel_heating_check()
+        if self._hvac_action == "off" and self._hvac_mode == "heat":
+            self._hvac_action = "idle"
+
+    async def _async_check_heating(self, now, check_id):
+        if check_id != self._heating_check_id:
+            return
+        self._heating_check_unsub = None
+        if not self._heating_check_enabled or self._heating_error_active or self._hvac_action != "heating":
+            return
+        if self._current_temperature is None or self._heating_check_initial_temperature is None:
+            return
+
+        if self._current_temperature > self._heating_check_initial_temperature + 0.1:
+            self._heating_check_initial_temperature = None
+            self.synchronize_ha()
+            return
+
+        self._record_temperature_sample(self._current_temperature)
+        trend = self._calculate_temperature_trend(10)
+        if trend is None or self._heating_check_last_trend is None:
+            _LOGGER.debug(
+                "Brak wystarczających danych trendu do kontroli ogrzewania dla %s",
+                self.entity_id,
+            )
+            self._schedule_heating_check()
+            return
+
+        if trend > 0 or trend > self._heating_check_last_trend:
+            # Start another 30-minute stage from the current temperature,
+            # matching the original Node-RED flow.
+            self._heating_check_initial_temperature = self._current_temperature
+            self._heating_check_last_trend = trend
+            self._schedule_heating_check()
+            self.synchronize_ha()
+            return
+
+        if trend < 0 and trend <= self._heating_check_last_trend:
+            self._error = True
+            self._error_message = "Termostat nie grzeje"
+            self._heating_error_active = True
+            self._heating_check_initial_temperature = None
+            self._hvac_mode = "off"
+            self.heat_off()
+            self.synchronize_ha()
+            return
+
+        # A flat trend without improvement matches neither Node-RED branch.
+        # End this check without declaring a heating failure.
+
     def heat_off(self):
+        self._cancel_heating_check()
         self._hvac_action = "off"
         self._heating_started = None
-        # wyłączamy rzeczywiste grzanie
         self.external_climate_set_temperature(5)
         self._valve_open = False
 
     def heat_stop(self):
+        self._cancel_heating_check()
+        self._heating_check_initial_temperature = None
         self._hvac_action = "idle"
         self._heating_started = None
-        # wyłączamy rzeczywiste grzanie
         self.external_climate_set_temperature(5)
         self._valve_open = False
 
     def heat_start(self):
+        if self._heating_error_active:
+            return
         self._hvac_action = "heating"
         self._heating_started = datetime.now()
-        # włączamy rzeczywiste grzanie
         self.external_climate_set_temperature(30)
         self._valve_open = True
+        if self._heating_check_enabled:
+            self._heating_check_id = self._heating_check_generation
+            self.hass.async_create_task(
+                self._async_begin_heating_check(self._heating_check_id)
+            )
 
     def _main_heating(self):
         try:
@@ -381,6 +538,10 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
             # jeśli tryb jest wyłączony, nie grzej
             if self._hvac_mode != "heat":
+                self.heat_off()
+                return
+
+            if self._heating_error_active:
                 self.heat_off()
                 return
 
@@ -434,74 +595,26 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self.async_write_ha_state()
         async_dispatcher_send(self.hass, self._external_climate+ "update_signal")
 
-    async def calculate_trend_from(self, entity, minutes):
-        states = await self.get_temperature_history(entity, minutes)
-        if len(states) < 2:
-            return 0
+    def _record_temperature_sample(self, temperature):
+        """Keep recent temperature readings in this climate instance."""
+        now = dt_util.utcnow()
+        self._temperature_samples.append((now, float(temperature)))
+        cutoff = now - timedelta(minutes=10)
+        while self._temperature_samples and self._temperature_samples[0][0] < cutoff:
+            self._temperature_samples.popleft()
 
-        # Przygotowanie danych do regresji liniowej
-        # times = czas w minutach od pierwszego pomiaru
-        times = np.array([(t[1] - states[0][1]).total_seconds() / 60 for t in states])
-        temps = np.array([t[0] for t in states])
+    def _calculate_temperature_trend(self, minutes=10):
+        """Calculate a simple first-to-last temperature trend in °C/min."""
+        cutoff = dt_util.utcnow() - timedelta(minutes=minutes)
+        samples = [sample for sample in self._temperature_samples if sample[0] >= cutoff]
+        if len(samples) < 2:
+            return None
 
-        # macierz do regresji liniowej y = slope * x + intercept
-        A = np.vstack([times, np.ones(len(times))]).T
+        elapsed_minutes = (samples[-1][0] - samples[0][0]).total_seconds() / 60
+        if elapsed_minutes <= 0:
+            return None
 
-        # least squares fit
-        slope, _ = np.linalg.lstsq(A, temps, rcond=None)[0]
-
-        # slope = trend w °C / min
-        return slope
-
-    async def get_temperature_history(self, entity, minutes):
-        """
-        Pobiera historię encji z HA Recorder przez REST API.
-        Zwraca listę krotek: (temp, timestamp)
-        """
-        end_time = datetime.utcnow()
-        start_time = end_time - timedelta(minutes=minutes)
-
-        # Tworzymy URL do API
-        base_url = self.hass.config.external_url or self.hass.config.internal_url or "http://192.168.0.181:8123"
-        url = f"{base_url}/api/history/period/{start_time.isoformat()}?filter_entity_id={entity}"
-
-        # Pobieramy sesję HA (asynchroniczna, wbudowana)
-        session = async_get_clientsession(self.hass)
-        
-        # Twój Long-Lived Access Token (musisz wygenerować w HA)
-        headers = {
-            "Authorization": "Bearer xxx",
-            "Content-Type": "application/json",
-        }
-
-        async with session.get(url, headers=headers) as resp:
-            if resp.status != 200:
-                return []
-            data = await resp.json()
-
-        # data to lista historii encji – pierwsza encja w liście to nasz sensor
-        if not data or not data[0]:
-            return []
-
-        history = []
-        for entry in data[0]:
-            try:
-                temp = float(entry["state"])
-                timestamp = datetime.fromisoformat(entry["last_changed"])
-                history.append((temp, timestamp))
-            except (ValueError, KeyError):
-                continue
-
-        return history
-
-    async def verify_heating(self, now):
-        # przelicz trend dla ostatnich 10 minut
-        try:    
-            if (self._external_temp_sensor):
-                self._trend = await self.calculate_trend_from(self._external_temp_sensor, 10)
-                #self.validate_and_write_to_ha()
-        except Exception as e:
-            pass
+        return (samples[-1][1] - samples[0][1]) / elapsed_minutes
 
     async def check_climate(self, now):
         climate_state = self.hass.states.get(self._external_climate)

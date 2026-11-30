@@ -2,77 +2,93 @@
 
 ## Trend temperatury i wyłączanie grzania przy braku skutecznego ogrzewania
 
+> **Status: częściowo zrealizowane.** Podstawowy mechanizm działa w integracji, ale pozostały poprawki warunków brzegowych i dokończenie udostępniania błędu.
+
 ### Cel
 
-Przenieść do integracji Simplify Climate mechanizm wykrywania nieskutecznego ogrzewania, który obecnie jest realizowany przez Node-RED. Integracja ma samodzielnie oceniać, czy pomieszczenie rzeczywiście się ogrzewa, a w przypadku wykrycia problemu wyłączyć grzanie w danym pomieszczeniu.
+Przenieść do integracji Simplify Climate mechanizm wykrywania nieskutecznego ogrzewania, wcześniej realizowany przez Node-RED. Integracja samodzielnie ocenia, czy pomieszczenie się ogrzewa, i w razie wykrycia problemu wyłącza grzanie.
 
-Trend temperatury będzie wykorzystywany wyłącznie wewnętrznie do diagnostyki. Nie ma być udostępniany jako osobna encja ani atrybut.
+Trend temperatury jest wykorzystywany wyłącznie wewnętrznie. Nie jest udostępniany jako osobna encja ani atrybut.
 
 ### Oczekiwane działanie
 
-1. **Rozpoczęcie grzania**
-   - W chwili rozpoczęcia grzania przez termostat integracja rozpoczyna kontrolę skuteczności ogrzewania dla danego pomieszczenia.
-   - Zapamiętuje temperaturę początkową oraz początkowy trend temperatury.
+1. **Rozpoczęcie grzania — zrobione**
+   - Przy rozpoczęciu grzania uruchamiana jest kontrola dla danej instancji termostatu.
+   - Zapamiętywana jest temperatura początkowa.
+   - Osobny timer po 10 minutach oblicza trend początkowy.
 
-2. **Monitorowanie temperatury**
-   - Trend jest obliczany na podstawie historii temperatury z ostatnich 10 minut.
-   - Zachować dotychczasową semantykę trendu: regresja liniowa, wynik w °C/min.
-   - Wartości trendu są aktualizowane w trakcie kontroli; trend nie jest encją udostępnianą w Home Assistant.
+2. **Monitorowanie temperatury — częściowo zrobione**
+   - Trend jest obliczany z próbek z ostatnich 10 minut.
+   - Zamiast Recordera i regresji liniowej zastosowano różnicę temperatury między pierwszą i ostatnią próbką podzieloną przez czas, w °C/min.
+   - Próbki są przechowywane w pamięci konkretnej instancji termostatu; dopisywane są przy zmianie temperatury oraz podczas wywołań kontrolnych.
+   - Trend nie jest wystawiany w Home Assistant.
+   - **Do dopracowania:** obsługa sytuacji, w której trendu początkowego lub bieżącego nie można obliczyć z dostępnych próbek.
 
-3. **Ocena po 30 minutach**
-   - Po 30 minutach od rozpoczęcia grzania integracja sprawdza, czy termostat nadal zgłasza aktywne grzanie.
-   - Za zauważalny wzrost temperatury uznaje się wzrost o co najmniej 0,1°C względem temperatury początkowej.
-   - Jeżeli temperatura wzrosła o co najmniej 0,1°C, kontrola kończy się bez zgłaszania błędu.
-   - Jeżeli temperatura nie wzrosła, integracja ocenia trend:
-     - trend dodatni albo poprawiający się względem wartości początkowej oznacza, że ogrzewanie nadal może być skuteczne;
-     - trend ujemny, który nie poprawił się względem wartości początkowej, oznacza nieskuteczne ogrzewanie.
+3. **Ocena po 30 minutach — częściowo zrobione**
+   - Pierwsza kontrola następuje po 30 minutach, kolejne co 30 minut, jeśli diagnostyka jest kontynuowana.
+   - Sprawdzane jest, czy termostat nadal zgłasza aktywne grzanie.
+   - Wzrost temperatury o co najmniej 0,1°C powinien kończyć kontrolę bez błędu.
+   - Przy braku wzrostu oceniany jest trend: dodatni lub poprawiający się oznacza kontynuację obserwacji, a ujemny niepoprawiający się względem początkowego oznacza nieskuteczne ogrzewanie.
+   - **Do poprawy:** kod używa warunku wzrostu ściśle większego niż 0,1°C, a wymaganie mówi o co najmniej 0,1°C.
+   - **Do poprawy:** płaski trend, który nie spełnia żadnej z gałęzi decyzyjnych, nie planuje obecnie kolejnej kontroli. Należy ustalić i wdrożyć jednoznaczne zachowanie.
 
-4. **Reakcja na nieskuteczne ogrzewanie**
-   - Integracja ustawia stan błędu ogrzewania dla danego pomieszczenia.
-   - Integracja wyłącza grzanie na odpowiednim termostacie.
-   - Informacja o błędzie jest udostępniana w Home Assistant jako encja typu `binary_sensor`.
-   - Trend pozostaje szczegółem wewnętrznej diagnostyki i nie jest wystawiany na zewnątrz.
+4. **Reakcja na nieskuteczne ogrzewanie — częściowo zrobione**
+   - Integracja ustawia wewnętrzny stan błędu i wyłącza grzanie danego termostatu.
+   - Błąd jest obecnie dostępny jako atrybuty encji climate (error, error_message).
+   - **Do zrobienia:** udostępnić błąd jako osobną encję binary_sensor, zgodnie z pierwotnym założeniem.
+   - **Opcjonalnie poza integracją:** skonfigurować Node-RED do wysyłania powiadomienia na podstawie stanu błędu.
 
-5. **Kasowanie błędu**
-   - Błąd powinien zostać skasowany po zmianie temperatury zadanej na termostacie lub po ponownym rozpoczęciu grzania, zgodnie z dotychczasowym zachowaniem automatyzacji Node-RED.
+5. **Kasowanie błędu — zrobione w podstawowym zakresie**
+   - Błąd jest kasowany po zmianie temperatury zadanej.
+   - Błąd jest kasowany po ponownym włączeniu trybu grzania termostatu.
 
 ### Wymagania techniczne i uwagi
 
-- Nie używać tokenu JWT ani wywołań REST API Home Assistant wymagających ręcznego tokenu.
-- Historię temperatury pobierać z mechanizmów dostępnych wewnątrz Home Assistant (Recorder), a bieżące próbki obsługiwać w integracji.
-- Po restarcie Home Assistant odtworzyć dostępną historię potrzebną do obliczenia trendu, aby kontrola nie traktowała braku próbek po restarcie jako rzeczywistego trendu zerowego.
-- Nie uznawać samego braku wzrostu temperatury za błąd — decyzja musi uwzględniać również trend, zgodnie z powyższymi warunkami.
-- Kontrola i stan błędu mają być niezależne dla każdego pomieszczenia/termostatu.
-- Mechanizm ma zastąpić odpowiedzialną za tę funkcję logikę Node-RED. Node-RED może w przyszłości reagować na wystawiony przez integrację stan błędu, np. wysyłając powiadomienie, ale nie powinien już samodzielnie diagnozować problemu ani wyłączać termostatu.
+- [x] Bez tokenu JWT i ręcznego REST API Home Assistant.
+- [x] Bez Recordera i NumPy w mechanizmie trendu w climate.py.
+- [x] Kontrola i stan błędu są niezależne dla każdej instancji termostatu.
+- [x] Trend nie jest wystawiany jako osobna encja ani atrybut.
+- [ ] Dokończyć obsługę brakujących próbek i płaskiego trendu.
+- [ ] Ujednolicić próg wzrostu temperatury z wymaganiem „co najmniej 0,1°C”.
+- [ ] Udostępnić błąd jako binary_sensor.
+- [ ] Zweryfikować pełne zastąpienie logiki Node-RED. Node-RED może odbierać stan błędu i wysyłać powiadomienia, ale nie powinien sam diagnozować problemu ani wyłączać termostatu.
 
-### Parametry wynikające z obecnej automatyzacji
+**Restart Home Assistant:** próbki są przechowywane w pamięci instancji i nie są odtwarzane po restarcie. Trend musi zostać zebrany ponownie. Brak historii nie jest traktowany jako trend zerowy ani samodzielna podstawa do zgłoszenia błędu.
 
-| Parametr | Wartość |
-|---|---:|
+### Parametry mechanizmu
+
+| Parametr | Wartość / sposób działania |
+|---|---|
 | Okno obliczania trendu | 10 minut |
-| Częstotliwość aktualizacji trendu | 10 sekund |
-| Czas obserwacji od rozpoczęcia grzania | 30 minut |
-| Minimalny wymagany wzrost temperatury | 0,1°C |
+| Trend początkowy | osobny timer po 10 minutach |
+| Pierwsza kontrola skuteczności | 30 minut od rozpoczęcia grzania |
+| Kolejne kontrole | co 30 minut, gdy kontrola jest kontynuowana |
+| Zbieranie próbek | przy zmianie temperatury oraz podczas wywołań kontrolnych |
+| Minimalny wymagany wzrost | 0,1°C |
 
 ## Rozdzielenie temperatury zadanej i temperatury według planu
 
+> **Status: do realizacji.** Założenia projektowe zostały uzgodnione, ale nie ma jeszcze implementacji dwóch encji climate.
+
 ### Cel
 
-Rozdzielić temperaturę ustawianą bezpośrednio przez użytkownika od temperatury wynikającej z aktywnego planu. Integracja ma udostępniać dwa punkty sterowania typu `climate`:
+Rozdzielić temperaturę ustawianą bezpośrednio przez użytkownika od temperatury wynikającej z aktywnego planu. Integracja ma udostępniać dwa punkty sterowania typu climate:
 
-- **Temperatura zadana** – bieżąca temperatura, według której realizowane jest grzanie. Ręczne zmiany temperatury w pomieszczeniu wpływają na tę encję.
+- **Temperatura zadana** – bieżąca temperatura, według której realizowane jest grzanie. Ręczne zmiany wpływają na tę encję.
 - **Temperatura według planu** – temperatura wynikająca z harmonogramu lub innego aktywnego trybu, np. „poza domem”.
 
 ### Oczekiwane działanie
 
 - Scheduler i tryb „poza domem” korzystają z encji temperatury według planu.
-- Ręczne kontrolki temperatury w pomieszczeniach korzystają z encji temperatury zadanej.
+- Ręczne kontrolki temperatury korzystają z encji temperatury zadanej.
 - Zmiana temperatury w encji „według planu” aktualizuje zarówno wartość planu, jak i temperaturę zadaną.
 - Ręczna zmiana temperatury zadanej nie wyłącza ani nie przełącza globalnego trybu „wg planu” lub „poza domem”.
-- Jeżeli temperatura zadana w co najmniej jednym pomieszczeniu różni się od temperatury wynikającej z aktywnego trybu, stan realizacji tego trybu powinien sygnalizować odstępstwo (np. kolorem żółtym), zamiast sugerować, że tryb został wyłączony.
-- Obie encje korzystają ze wspólnego mechanizmu sterowania ogrzewaniem. Rozdzielenie dotyczy źródła i sposobu zmiany temperatury, a nie dwóch niezależnych regulatorów grzania.
+- Jeżeli temperatura zadana w co najmniej jednym pomieszczeniu różni się od temperatury wynikającej z aktywnego trybu, stan realizacji tego trybu sygnalizuje odstępstwo (np. kolorem żółtym), zamiast sugerować wyłączenie trybu.
+- Obie encje korzystają ze wspólnego mechanizmu sterowania ogrzewaniem. Rozdzielenie dotyczy źródła i sposobu zmiany temperatury, a nie dwóch niezależnych regulatorów.
 
 ## Uporządkowanie globalnego zapotrzebowania na ciepło
+
+> **Status: do realizacji.** W kodzie nadal występuje bezpośrednie odwołanie do binary_sensor.potrzeba_grzania.
 
 ### Cel
 
@@ -80,37 +96,41 @@ Usunąć zależność integracji od konkretnej encji Home Assistant wpisanej na 
 
 ### Zakres do zaprojektowania i realizacji
 
-- Zastąpić odwołania do konkretnego identyfikatora encji konfigurowalnym źródłem informacji o globalnym zapotrzebowaniu.
-- Ustalić, czy Simplify Climate jedynie odczytuje zewnętrzny sygnał zapotrzebowania, czy również agreguje zapotrzebowanie z poszczególnych pomieszczeń i udostępnia wynik jako własną encję.
-- Zachować rozdzielenie odpowiedzialności: sterowanie fizycznym piecem nie powinno być automatycznie przenoszone do integracji bez odrębnej decyzji projektowej.
-- Ujednolicić sposób korzystania z informacji o globalnym zapotrzebowaniu we wszystkich elementach integracji.
+- [ ] Zastąpić odwołania do konkretnego identyfikatora encji konfigurowalnym źródłem globalnego zapotrzebowania.
+- [ ] Ustalić, czy Simplify Climate jedynie odczytuje zewnętrzny sygnał zapotrzebowania, czy również agreguje zapotrzebowanie z pomieszczeń i udostępnia wynik jako własną encję.
+- [ ] Zachować rozdzielenie odpowiedzialności: sterowanie fizycznym piecem nie powinno być automatycznie przenoszone do integracji bez odrębnej decyzji projektowej.
+- [ ] Ujednolicić sposób korzystania z informacji o globalnym zapotrzebowaniu we wszystkich elementach integracji.
 
 ## Uzupełnienie konfiguracji i walidacji
 
+> **Status: częściowo zrealizowane.** Pole initial_temperature, walidacja podstawowych encji oraz ochrona przed ponowną konfiguracją tego samego termostatu są już zaimplementowane.
+
 ### Cel
 
-Dokończyć istniejący config flow tak, aby konfiguracja integracji była spójna z jej funkcjami i nie pozwalała zapisać niepoprawnych lub niespójnych ustawień.
+Dokończyć config flow tak, aby konfiguracja była spójna z funkcjami integracji i nie pozwalała zapisać niepoprawnych lub niespójnych ustawień.
 
 ### Zakres
 
-- Uporządkować pola konfiguracji oraz ich wartości domyślne.
-- Naprawić obsługę `initial_temperature`: kod odczytuje tę wartość podczas zapisu, ale pole nie jest obecnie udostępnione w formularzu.
-- Dodać walidację wybranych encji i sprawdzanie, czy wskazane encje istnieją oraz mają oczekiwane domeny.
-- Zweryfikować zasady unikalności konfiguracji, aby przypadkowo nie tworzyć kilku wpisów sterujących tym samym termostatem.
-- Uwzględnić w konfiguracji źródło globalnego zapotrzebowania, zgodnie z docelowym rozwiązaniem opisanym wyżej.
+- [ ] Dokończyć porządkowanie pól konfiguracji oraz ich wartości domyślnych.
+- [x] Udostępnić initial_temperature w formularzu i walidować zakres 5–30°C oraz krok 0,5°C.
+- [x] Dodać walidację domen i istnienia wybranych encji.
+- [x] Dodać kontrolę unikalności konfiguracji dla tego samego termostatu.
+- [ ] Uwzględnić w konfiguracji źródło globalnego zapotrzebowania, zgodnie z docelowym rozwiązaniem opisanym wyżej.
 
 ## Likwidacja referencji do lokalnego Home Assistant
 
+> **Status: częściowo zrealizowane.** W aktualnym kodzie nie znaleziono prywatnego adresu IP, ręcznego tokenu ani aktywnych wywołań REST API. Nadal występuje zakodowana na stałe encja globalnego zapotrzebowania.
+
 ### Cel
 
-Usunąć z kodu wszystkie zależności wskazujące na konkretną, prywatną instancję Home Assistant. Integracja ma działać po instalacji w dowolnej instancji HA, bez konieczności ręcznego poprawiania kodu przez użytkownika.
+Usunąć z kodu wszystkie zależności wskazujące na konkretną, prywatną instancję Home Assistant. Integracja ma działać po instalacji w dowolnej instancji HA, bez ręcznego poprawiania kodu.
 
 ### Zakres
 
-- Usunąć wpisany na stałe adres `192.168.0.181:8123` oraz inne adresy IP, hosty i porty należące do lokalnej instancji.
-- Zrezygnować z odpytywania własnego REST API Home Assistant pod adresem instancji, w szczególności z użycia endpointu historii `/api/history/period/`. Zamiast tego korzystać z wewnętrznych mechanizmów Home Assistant, w tym Recorder API, tam gdzie potrzebny jest dostęp do historii.
-- Usunąć mechanizm ręcznego uwierzytelniania nagłówkiem `Authorization: Bearer ...` i wszelkie wymagania dotyczące tokenu JWT lub Long-Lived Access Token. Integracja powinna korzystać z uprawnień i API udostępnianych jej przez Home Assistant.
-- Usunąć odwołania wpisane na stałe do encji z konkretnej instalacji, w szczególności `binary_sensor.potrzeba_grzania` występujący w `climate.py` i `sensor.py`. Jeżeli dana funkcja wymaga zewnętrznej encji, jej identyfikator musi być wybierany przez użytkownika w konfiguracji integracji i przechowywany w config entry.
-- Przejrzeć wszystkie pliki integracji pod kątem innych lokalnych identyfikatorów encji, adresów, nazw hostów, ścieżek i danych uwierzytelniających. Każda zależność od encji zewnętrznej musi wynikać z ustawień użytkownika, a nie z wartości wpisanej na stałe w kodzie.
-- Zachować referencje do encji, które użytkownik wskazuje podczas konfiguracji, np. termostatu, czujnika temperatury, kontaktronu okna czy źródła globalnego zapotrzebowania. Samo korzystanie z encji HA jest prawidłowe — niedopuszczalne jest jedynie zakładanie z góry konkretnych identyfikatorów z jednej instalacji.
-- Sprawdzić również dokumentację, przykłady konfiguracji i pliki pomocnicze, aby nie zawierały danych pochodzących z prywatnej instancji.
+- [x] W aktualnym kodzie integracji nie znaleziono prywatnego adresu IP, hosta ani portu.
+- [x] W aktualnym kodzie nie znaleziono ręcznego uwierzytelniania Authorization: Bearer ani aktywnych wywołań REST API Home Assistant.
+- [ ] Usunąć nieużywane importy związane z aiohttp i klientem HTTP z sensor.py.
+- [ ] Usunąć odwołania do binary_sensor.potrzeba_grzania z climate.py i sensor.py. Identyfikator zewnętrznej encji musi wynikać z konfiguracji, a nie być wpisany na stałe.
+- [ ] Przejrzeć wszystkie pliki integracji pod kątem innych lokalnych identyfikatorów encji, adresów, nazw hostów, ścieżek i danych uwierzytelniających.
+- [x] Zachować referencje do encji wskazywanych przez użytkownika podczas konfiguracji, np. termostatu, czujnika temperatury i kontaktronu okna.
+- [ ] Sprawdzić dokumentację, przykłady konfiguracji i pliki pomocnicze pod kątem danych pochodzących z prywatnej instancji.
