@@ -439,9 +439,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             self._heating_check_unsub = async_call_later(
                 self.hass,
                 30 * 60,
-                lambda now: self.hass.async_create_task(
-                    self._async_check_heating(now, check_id)
-                ),
+                lambda now: self.hass.add_job(self._async_check_heating, now, check_id),
             )
 
     async def _async_begin_heating_check(self, check_id):
@@ -476,9 +474,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             self._heating_sample_unsub = async_call_later(
                 self.hass,
                 60,
-                lambda now: self.hass.async_create_task(
-                    self._async_record_heating_sample(now, check_id)
-                ),
+                lambda now: self.hass.add_job(self._async_record_heating_sample, now, check_id),
             )
 
     async def _async_record_heating_sample(self, now, check_id):
@@ -500,9 +496,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_initial_trend_unsub = async_call_later(
             self.hass,
             10 * 60,
-            lambda now: self.hass.async_create_task(
-                self._async_calculate_initial_trend(now, check_id)
-            ),
+            lambda now: self.hass.add_job(self._async_calculate_initial_trend, now, check_id),
         )
 
     async def _async_calculate_initial_trend(self, now, check_id):
