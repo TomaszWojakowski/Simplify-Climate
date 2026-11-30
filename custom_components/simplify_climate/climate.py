@@ -81,6 +81,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_last_trend = 0.0
         self._heating_check_unsub = None
         self._heating_initial_trend_unsub = None
+        self._heating_sample_unsub = None
         self._temperature_samples = deque()
         self._heating_check_id = None
         self._heating_check_generation = 0
@@ -365,6 +366,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if callable(self._heating_initial_trend_unsub):
             self._heating_initial_trend_unsub()
         self._heating_initial_trend_unsub = None
+        if callable(self._heating_sample_unsub):
+            self._heating_sample_unsub()
+        self._heating_sample_unsub = None
         self._temperature_samples.clear()
         self._heating_check_generation += 1
         self._heating_check_id = None
@@ -404,6 +408,39 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             self._record_temperature_sample(self._current_temperature)
             self._schedule_initial_trend_calculation(check_id)
         self._schedule_heating_check()
+        self._schedule_heating_sample(check_id)
+
+    def _schedule_heating_sample(self, check_id):
+        """Collect periodic samples so the 10-minute trend has usable data."""
+        if callable(self._heating_sample_unsub):
+            self._heating_sample_unsub()
+        self._heating_sample_unsub = None
+        if (
+            self._heating_check_enabled
+            and self._hvac_action == "heating"
+            and not self._heating_error_active
+            and check_id == self._heating_check_id
+        ):
+            self._heating_sample_unsub = async_call_later(
+                self.hass,
+                60,
+                lambda now: self.hass.async_create_task(
+                    self._async_record_heating_sample(now, check_id)
+                ),
+            )
+
+    async def _async_record_heating_sample(self, now, check_id):
+        self._heating_sample_unsub = None
+        if (
+            check_id != self._heating_check_id
+            or not self._heating_check_enabled
+            or self._heating_error_active
+            or self._hvac_action != "heating"
+        ):
+            return
+        if self._current_temperature is not None:
+            self._record_temperature_sample(self._current_temperature)
+        self._schedule_heating_sample(check_id)
 
     def _schedule_initial_trend_calculation(self, check_id):
         if callable(self._heating_initial_trend_unsub):
