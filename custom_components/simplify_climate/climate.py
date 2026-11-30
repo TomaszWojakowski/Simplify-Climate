@@ -416,6 +416,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         ):
             return
 
+        if self._current_temperature is not None:
+            self._record_temperature_sample(self._current_temperature)
         trend = self._calculate_temperature_trend(10)
         if trend is None:
             _LOGGER.debug(
@@ -454,6 +456,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             self.synchronize_ha()
             return
 
+        self._record_temperature_sample(self._current_temperature)
         trend = self._calculate_temperature_trend(10)
         if trend is None or self._heating_check_last_trend is None:
             _LOGGER.debug(
