@@ -36,6 +36,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     climate_entity = data.get("climate_entity")
     temperature_sensor_entity = data.get("temperature_sensor_entity")
     window_sensor_entity = data.get("window_sensor_entity")
+    initial_temperature = data.get("initial_temperature", 20.0)
 
     # Tworzymy encję z parametrami
     climate = SimplifyClimate(
@@ -43,6 +44,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         climate_entity=climate_entity,
         temperature_sensor_entity=temperature_sensor_entity,
         window_sensor_entity=window_sensor_entity,
+        initial_temperature=initial_temperature,
     )
     async_add_entities([climate])
 
@@ -54,11 +56,12 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     )
 
 class SimplifyClimate(RestoreEntity, ClimateEntity):
-    def __init__(self, name: str, climate_entity: str, temperature_sensor_entity: str, window_sensor_entity: str):
+    def __init__(self, name: str, climate_entity: str, temperature_sensor_entity: str, window_sensor_entity: str, initial_temperature: float = 20.0):
         self._name = name
         self._unique_id = f"simplify_climate_{self._name.lower().replace(' ', '_')}"
-        self._target_temperature = float(20.0)
-        self._current_temperature = float(20.0)
+        self._initial_temperature = float(initial_temperature)
+        self._target_temperature = self._initial_temperature
+        self._current_temperature = None
         self._hvac_mode = "heat"
         self._hvac_modes = ["heat", "off"]
         self._hvac_action = "idle"
@@ -238,14 +241,12 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     async def async_added_to_hass(self):
         # wywołaj super() by RestoreEntity zarejestrował się poprawnie
         await super().async_added_to_hass()
-        # odtwarzamy wcześniej zapamiętaną temperaturę 
-        try:
-            last_state = await self.async_get_last_state()
-            if (last_state):
-                self._target_temperature = last_state.attributes["temperature"]
-                self._current_temperature = last_state.attributes["current_temperature"]
-        except Exception as e:
-            pass
+        # Przywróć poprzednią temperaturę zadaną; initial_temperature działa tylko przy pierwszym uruchomieniu.
+        last_state = await self.async_get_last_state()
+        if last_state is not None:
+            restored_temperature = self._parse_sensor_state(last_state.attributes.get("temperature"))
+            if restored_temperature is not None:
+                self._target_temperature = restored_temperature
 
         # sensor temperatury
         if (self._external_temp_sensor is not None):
