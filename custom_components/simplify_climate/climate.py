@@ -78,13 +78,11 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_started = None
         self._error = False
         self._error_message = ""
-        self._trend = 0
         self._heating_check_enabled = heating_check_enabled
         self._heating_check_initial_temperature = None
         self._heating_check_last_trend = 0.0
         self._heating_check_unsub = None
         self._heating_error_active = False
-        self._unsub_verify_heating = None
         self._unsub_check_climate = None
         self._started = False
         self._lock = asyncio.Lock()
@@ -104,10 +102,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             "error_message": self._error_message,
             "heating_check_enabled": self._heating_check_enabled,
         }
-
-    @property
-    def trend(self):
-        return self._trend
 
     @property
     def unique_id(self) -> str:
@@ -248,9 +242,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             finally:
                 self._unsub_external_window_sensor = None
         self._cancel_heating_check()
-        if callable(self._unsub_verify_heating):
-            self._unsub_verify_heating()
-            self._unsub_verify_heating = None
         if callable(self._unsub_check_climate):
             self._unsub_check_climate()
             self._unsub_check_climate = None
@@ -265,9 +256,10 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             restored_temperature = self._parse_sensor_state(last_state.attributes.get("temperature"))
             if restored_temperature is not None:
                 self._target_temperature = restored_temperature
-            self._error = last_state.attributes.get("error", False) is True
-            self._error_message = last_state.attributes.get("error_message", "") or ""
-            self._heating_error_active = self._error
+            if self._heating_check_enabled:
+                self._error = last_state.attributes.get("error", False) is True
+                self._error_message = last_state.attributes.get("error_message", "") or ""
+                self._heating_error_active = self._error
 
         # sensor temperatury
         if (self._external_temp_sensor is not None):
@@ -294,12 +286,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
         # wymuś odświeżenie encji w HA (pokaże atrybuty)
         self.validate_and_write_to_ha()
-
-        # dodaj wywołanie weryfikacji grzania
-        if self._heating_check_enabled:
-            self._unsub_verify_heating = event.async_track_time_interval(
-                self.hass, self.verify_heating, timedelta(seconds=10)
-            )
 
         self._unsub_check_climate = event.async_track_time_interval(
             self.hass, self.check_climate, timedelta(seconds=5)
@@ -372,7 +358,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_initial_temperature = self._current_temperature
         try:
             self._heating_check_last_trend = await self.calculate_trend_from(self._external_temp_sensor, 10)
-            self._trend = self._heating_check_last_trend
         except Exception:
             self._heating_check_last_trend = 0.0
             _LOGGER.exception("Nie udało się odczytać początkowego trendu temperatury dla %s", self.entity_id)
@@ -401,14 +386,14 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
         try:
             trend = await self.calculate_trend_from(self._external_temp_sensor, 10)
-            self._trend = trend
         except Exception:
             _LOGGER.exception("Nie udało się obliczyć trendu temperatury dla %s", self.entity_id)
             self._schedule_heating_check()
             return
 
         if trend > 0 or trend > self._heating_check_last_trend:
-            self._heating_check_initial_temperature = self._current_temperature
+            # Zachowaj temperaturę początkową, aby drugi pomiar nadal oceniał
+            # wzrost względem chwili rozpoczęcia grzania.
             self._heating_check_last_trend = trend
             self._schedule_heating_check()
             self.synchronize_ha()
@@ -577,15 +562,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             except (AttributeError, TypeError, ValueError):
                 continue
         return history
-
-    async def verify_heating(self, now):
-        """Refresh the internal trend used by the heating effectiveness check."""
-        if not self._heating_check_enabled or self._hvac_action != "heating":
-            return
-        try:
-            self._trend = await self.calculate_trend_from(self._external_temp_sensor, 10)
-        except Exception:
-            _LOGGER.exception("Nie udało się odświeżyć trendu temperatury dla %s", self.entity_id)
 
     async def check_climate(self, now):
         climate_state = self.hass.states.get(self._external_climate)
