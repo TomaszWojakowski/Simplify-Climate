@@ -12,7 +12,6 @@ from homeassistant.util import dt as dt_util
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.const import ATTR_TEMPERATURE, STATE_UNAVAILABLE, STATE_UNKNOWN
 from datetime import datetime, timedelta
-from uuid import uuid4
 import numpy as np
 import homeassistant.helpers.event as event
 from homeassistant.components.sensor import (
@@ -84,6 +83,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_last_trend = 0.0
         self._heating_check_unsub = None
         self._heating_check_id = None
+        self._heating_check_generation = 0
         self._heating_error_active = False
         self._unsub_check_climate = None
         self._started = False
@@ -350,6 +350,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if callable(self._heating_check_unsub):
             self._heating_check_unsub()
         self._heating_check_unsub = None
+        self._heating_check_generation += 1
         self._heating_check_id = None
 
     def _schedule_heating_check(self):
@@ -466,7 +467,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self.external_climate_set_temperature(30)
         self._valve_open = True
         if self._heating_check_enabled:
-            self._heating_check_id = uuid4().hex
+            self._heating_check_id = self._heating_check_generation
             self.hass.async_create_task(
                 self._async_begin_heating_check(self._heating_check_id)
             )
