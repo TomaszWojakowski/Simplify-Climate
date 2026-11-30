@@ -1,0 +1,1 @@
+DOMAIN = "simplify_climate"

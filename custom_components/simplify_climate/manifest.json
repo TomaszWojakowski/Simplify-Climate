@@ -1,0 +1,10 @@
+{
+  "domain": "simplify_climate",
+  "name": "Simplify Climate",
+  "version": "1.0.0",
+  "documentation": "https://github.com/TomaszWojakowski/Simplify-Climate",
+  "requirements": [],
+  "dependencies": [],
+  "codeowners": [],
+  "config_flow": true
+}
