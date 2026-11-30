@@ -2,7 +2,7 @@
 
 ## Trend temperatury i wyłączanie grzania przy braku skutecznego ogrzewania
 
-> **Status: częściowo zrealizowane.** Podstawowy mechanizm działa w integracji, ale pozostały poprawki warunków brzegowych i dokończenie udostępniania błędu.
+> **Status: implementacja uzupełniona.** Diagnostyka, obsługa warunków brzegowych i encja błędu są zaimplementowane; pozostaje sprawdzenie działania na rzeczywistej instalacji Home Assistant.
 
 ### Cel
 
@@ -17,22 +17,21 @@ Trend temperatury jest wykorzystywany wyłącznie wewnętrznie. Nie jest udostę
    - Zapamiętywana jest temperatura początkowa.
    - Osobny timer po 10 minutach oblicza trend początkowy.
 
-2. **Monitorowanie temperatury — częściowo zrobione**
+2. **Monitorowanie temperatury — zrobione**
    - Trend jest obliczany z próbek z ostatnich 10 minut.
    - Zamiast Recordera i regresji liniowej zastosowano różnicę temperatury między pierwszą i ostatnią próbką podzieloną przez czas, w °C/min.
    - Próbki są przechowywane w pamięci konkretnej instancji termostatu; dopisywane są przy zmianie temperatury oraz cyklicznie co minutę podczas diagnostyki.
    - Trend nie jest wystawiany w Home Assistant.
    - Brak wystarczających próbek nie kończy diagnostyki: kontrola jest ponawiana, a brakujący trend początkowy jest uzupełniany przy pierwszej dostępnej okazji.
 
-3. **Ocena po 30 minutach — częściowo zrobione**
+3. **Ocena po 30 minutach — zrobione**
    - Pierwsza kontrola następuje po 30 minutach, kolejne co 30 minut, jeśli diagnostyka jest kontynuowana.
    - Sprawdzane jest, czy termostat nadal zgłasza aktywne grzanie.
-   - Wzrost temperatury o co najmniej 0,1°C powinien kończyć kontrolę bez błędu.
    - Przy braku wzrostu oceniany jest trend: dodatni lub poprawiający się oznacza kontynuację obserwacji, a ujemny niepoprawiający się względem początkowego oznacza nieskuteczne ogrzewanie.
    - Wzrost temperatury o co najmniej 0,1°C kończy kontrolę bez błędu.
    - Płaski trend (0) zachowuje oryginalną logikę Node-RED: jeżeli nie spełnia żadnej z dwóch gałęzi decyzyjnych, bieżąca diagnostyka kończy się bez błędu i bez kolejnego timera. To zachowanie jest świadomie zachowane; nie jest traktowane jako brakująca obsługa.
 
-4. **Reakcja na nieskuteczne ogrzewanie — częściowo zrobione**
+4. **Reakcja na nieskuteczne ogrzewanie — zrobione**
    - Integracja ustawia wewnętrzny stan błędu i wyłącza grzanie danego termostatu.
    - Błąd jest obecnie dostępny jako atrybuty encji climate (error, error_message).
    - Błąd jest udostępniony również jako osobna encja binary_sensor z klasą problemu; atrybut error_message zawiera opis błędu.
