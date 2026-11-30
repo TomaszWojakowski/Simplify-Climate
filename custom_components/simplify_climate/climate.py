@@ -24,7 +24,6 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.core import callback
 from math import isclose
 import asyncio
-from homeassistant.helpers import entity_platform
 
 from homeassistant.helpers import entity_registry as er
 
@@ -90,12 +89,6 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
 
     async_add_entities([climate, planned_climate])
 
-    platform = entity_platform.async_get_current_platform()
-    platform.async_register_entity_service(
-        "boost",     # nazwa serwisu -> climate.boost
-        {},          # brak parametrów
-        "async_boost"  # nazwa metody w klasie SimplifyClimate
-    )
 
 class SimplifyClimate(RestoreEntity, ClimateEntity):
     def __init__(
