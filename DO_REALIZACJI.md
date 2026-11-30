@@ -129,7 +129,7 @@ Usunąć z kodu wszystkie zależności wskazujące na konkretną, prywatną inst
 
 - [x] W aktualnym kodzie integracji nie znaleziono prywatnego adresu IP, hosta ani portu.
 - [x] W aktualnym kodzie nie znaleziono ręcznego uwierzytelniania Authorization: Bearer ani aktywnych wywołań REST API Home Assistant.
-- [ ] Usunąć nieużywane importy związane z aiohttp i klientem HTTP z sensor.py.
+- [x] Usunąć nieużywane importy związane z aiohttp i klientem HTTP z sensor.py.
 - [ ] Usunąć odwołania do binary_sensor.potrzeba_grzania z climate.py i sensor.py. Identyfikator zewnętrznej encji musi wynikać z konfiguracji, a nie być wpisany na stałe.
 - [ ] Przejrzeć wszystkie pliki integracji pod kątem innych lokalnych identyfikatorów encji, adresów, nazw hostów, ścieżek i danych uwierzytelniających.
 - [x] Zachować referencje do encji wskazywanych przez użytkownika podczas konfiguracji, np. termostatu, czujnika temperatury i kontaktronu okna.
