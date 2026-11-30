@@ -68,7 +68,7 @@ Trend temperatury jest wykorzystywany wyłącznie wewnętrznie. Nie jest udostę
 
 ## Rozdzielenie temperatury zadanej i temperatury według planu
 
-> **Status: do realizacji.** Założenia projektowe zostały uzgodnione, ale nie ma jeszcze implementacji dwóch encji climate.
+> **Status: implementacja przygotowana na branchu `feature/planned-and-target-temperature`; oczekuje na weryfikację, scalenie i testy na Home Assistant.**
 
 ### Cel
 
@@ -79,12 +79,15 @@ Rozdzielić temperaturę ustawianą bezpośrednio przez użytkownika od temperat
 
 ### Oczekiwane działanie
 
-- Scheduler i tryb „poza domem” korzystają z encji temperatury według planu.
-- Ręczne kontrolki temperatury korzystają z encji temperatury zadanej.
-- Zmiana temperatury w encji „według planu” aktualizuje zarówno wartość planu, jak i temperaturę zadaną.
-- Ręczna zmiana temperatury zadanej nie wyłącza ani nie przełącza globalnego trybu „wg planu” lub „poza domem”.
-- Jeżeli temperatura zadana w co najmniej jednym pomieszczeniu różni się od temperatury wynikającej z aktywnego trybu, stan realizacji tego trybu sygnalizuje odstępstwo (np. kolorem żółtym), zamiast sugerować wyłączenie trybu.
-- Obie encje korzystają ze wspólnego mechanizmu sterowania ogrzewaniem. Rozdzielenie dotyczy źródła i sposobu zmiany temperatury, a nie dwóch niezależnych regulatorów.
+- [x] Scheduler i tryb „poza domem” mogą korzystać z encji temperatury według planu.
+- [x] Ręczne kontrolki temperatury korzystają z encji temperatury zadanej.
+- [x] Zmiana temperatury w encji „według planu” aktualizuje zarówno wartość planu, jak i temperaturę zadaną.
+- [x] Każde wywołanie ustawienia temperatury według planu ponownie stosuje ją do temperatury zadanej, również gdy wartość planu jest taka sama jak poprzednio.
+- [x] Ręczna zmiana temperatury zadanej nie zmienia temperatury planowanej ani nie przełącza trybu globalnego.
+- [ ] Jeżeli temperatura zadana w co najmniej jednym pomieszczeniu różni się od temperatury wynikającej z aktywnego trybu, stan realizacji tego trybu sygnalizuje odstępstwo (np. kolorem żółtym), zamiast sugerować wyłączenie trybu. Wymaga to integracji z logiką globalnego panelu/trybu, poza samymi encjami climate.
+- [x] Obie encje korzystają ze wspólnego mechanizmu sterowania ogrzewaniem. Rozdzielenie dotyczy źródła i sposobu zmiany temperatury, a nie dwóch niezależnych regulatorów.
+- [x] Zachować dotychczasowy identyfikator encji temperatury zadanej, aby nie zmieniać jej istniejącego entity_id.
+- [x] Odtwarzać temperaturę planowaną i zadaną niezależnie po restarcie Home Assistant.
 
 ## Uporządkowanie globalnego zapotrzebowania na ciepło
 
