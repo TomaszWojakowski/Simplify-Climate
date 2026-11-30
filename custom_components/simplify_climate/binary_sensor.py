@@ -31,9 +31,8 @@ class SimplifyClimateHeatingError(BinarySensorEntity):
         self._name = name
         self._external_climate = external_climate
         self._attr_name = f"{name} Heating error"
-        self._attr_unique_id = (
-            f"simplify_climate_heating_error_{name.lower().replace(' ', '_')}"
-        )
+        climate_key = external_climate.lower().replace(".", "_")
+        self._attr_unique_id = f"simplify_climate_heating_error_{climate_key}"
         self._is_on = False
         self._error_message = ""
         self._simplify_climate_entity = None
