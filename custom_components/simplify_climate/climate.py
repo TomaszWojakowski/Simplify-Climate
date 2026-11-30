@@ -175,7 +175,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
         new_val = self._parse_sensor_state(new_state.state)
         # brak nowej wartości
-        if not new_val:
+        if new_val is None:
             return
 
         # jeśli nie zmieniło się nic sensownego, nie robić update
@@ -383,7 +383,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if (
             not self._heating_check_enabled
             or self._heating_error_active
-            or self._current_temperature is None
+            or self._hvac_action != "heating"
             or check_id != self._heating_check_id
         ):
             return
@@ -391,8 +391,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_initial_temperature = self._current_temperature
         self._heating_check_last_trend = None
         self._temperature_samples.clear()
-        self._record_temperature_sample(self._current_temperature)
-        self._schedule_initial_trend_calculation(check_id)
+        if self._current_temperature is not None:
+            self._record_temperature_sample(self._current_temperature)
+            self._schedule_initial_trend_calculation(check_id)
         self._schedule_heating_check()
 
     def _schedule_initial_trend_calculation(self, check_id):
@@ -448,22 +449,52 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_unsub = None
         if not self._heating_check_enabled or self._heating_error_active or self._hvac_action != "heating":
             return
-        if self._current_temperature is None or self._heating_check_initial_temperature is None:
+        if self._current_temperature is None:
+            _LOGGER.debug(
+                "Brak bieżącej temperatury podczas kontroli ogrzewania dla %s",
+                self.entity_id,
+            )
+            self._schedule_heating_check()
             return
 
-        if self._current_temperature > self._heating_check_initial_temperature + 0.1:
+        # If heating began while the temperature sensor had no valid state,
+        # establish the baseline at the first available reading.
+        if self._heating_check_initial_temperature is None:
+            self._heating_check_initial_temperature = self._current_temperature
+            self._heating_check_last_trend = None
+            self._temperature_samples.clear()
+            self._record_temperature_sample(self._current_temperature)
+            self._schedule_initial_trend_calculation(check_id)
+            self._schedule_heating_check()
+            return
+
+        if self._current_temperature >= self._heating_check_initial_temperature + 0.1:
             self._heating_check_initial_temperature = None
             self.synchronize_ha()
             return
 
         self._record_temperature_sample(self._current_temperature)
         trend = self._calculate_temperature_trend(10)
-        if trend is None or self._heating_check_last_trend is None:
+        if trend is None:
             _LOGGER.debug(
                 "Brak wystarczających danych trendu do kontroli ogrzewania dla %s",
                 self.entity_id,
             )
             self._schedule_heating_check()
+            return
+
+        # If the initial trend could not be collected, use the first valid
+        # trend available at a scheduled check as the comparison baseline.
+        if self._heating_check_last_trend is None:
+            self._heating_check_last_trend = trend
+            self._heating_check_initial_temperature = self._current_temperature
+            _LOGGER.debug(
+                "Ustalono zastępczy trend początkowy dla %s: %.4f °C/min",
+                self.entity_id,
+                trend,
+            )
+            self._schedule_heating_check()
+            self.synchronize_ha()
             return
 
         if trend > 0 or trend > self._heating_check_last_trend:
