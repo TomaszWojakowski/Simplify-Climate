@@ -174,21 +174,30 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             old_val = self._parse_sensor_state(old_state.state)
 
         new_val = self._parse_sensor_state(new_state.state)
-        # brak nowej wartości
-        if new_val is None:
-            return
 
-        # jeśli nie zmieniło się nic sensownego, nie robić update
+        # Ignore unchanged readings, but allow invalid/unavailable states to
+        # clear a previously valid temperature.
         if old_val == new_val:
             return
 
-        # zapisz wartość lokalnie i zaktualizuj stan encji climate
         self._current_temperature = new_val
-        self._record_temperature_sample(new_val)
+        if new_val is not None:
+            self._record_temperature_sample(new_val)
+            # If heating started without a valid sensor reading, begin the
+            # initial trend window as soon as the first reading arrives.
+            if (
+                self._heating_check_enabled
+                and self._hvac_action == "heating"
+                and self._heating_check_id is not None
+                and self._heating_check_initial_temperature is None
+            ):
+                self._heating_check_initial_temperature = new_val
+                self._heating_check_last_trend = None
+                self._temperature_samples.clear()
+                self._record_temperature_sample(new_val)
+                self._schedule_initial_trend_calculation(self._heating_check_id)
 
-        # odśwież HA (zwróć uwagę: nie blokuje)
         self.validate_and_write_to_ha()
-        # self._started = True
 
     async def _external_window_sensor_changed(self, entity_id, old_state, new_state):
         # brak stanu
