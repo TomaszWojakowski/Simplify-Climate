@@ -516,6 +516,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
         if self._current_temperature >= self._heating_check_initial_temperature + 0.1:
             self._heating_check_initial_temperature = None
+            self._cancel_heating_check()
             self.synchronize_ha()
             return
 
@@ -563,7 +564,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return
 
         # A flat trend without improvement matches neither Node-RED branch.
-        # End this check without declaring a heating failure.
+        # End this diagnostic cycle without declaring a heating failure.
+        self._cancel_heating_check()
+        self.synchronize_ha()
 
     def heat_off(self):
         self._cancel_heating_check()
