@@ -81,6 +81,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_last_trend = 0.0
         self._heating_check_unsub = None
         self._heating_initial_trend_unsub = None
+        self._heating_sample_unsub = None
         self._temperature_samples = deque()
         self._heating_check_id = None
         self._heating_check_generation = 0
@@ -174,21 +175,30 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             old_val = self._parse_sensor_state(old_state.state)
 
         new_val = self._parse_sensor_state(new_state.state)
-        # brak nowej wartości
-        if not new_val:
-            return
 
-        # jeśli nie zmieniło się nic sensownego, nie robić update
+        # Ignore unchanged readings, but allow invalid/unavailable states to
+        # clear a previously valid temperature.
         if old_val == new_val:
             return
 
-        # zapisz wartość lokalnie i zaktualizuj stan encji climate
         self._current_temperature = new_val
-        self._record_temperature_sample(new_val)
+        if new_val is not None:
+            self._record_temperature_sample(new_val)
+            # If heating started without a valid sensor reading, begin the
+            # initial trend window as soon as the first reading arrives.
+            if (
+                self._heating_check_enabled
+                and self._hvac_action == "heating"
+                and self._heating_check_id is not None
+                and self._heating_check_initial_temperature is None
+            ):
+                self._heating_check_initial_temperature = new_val
+                self._heating_check_last_trend = None
+                self._temperature_samples.clear()
+                self._record_temperature_sample(new_val)
+                self._schedule_initial_trend_calculation(self._heating_check_id)
 
-        # odśwież HA (zwróć uwagę: nie blokuje)
         self.validate_and_write_to_ha()
-        # self._started = True
 
     async def _external_window_sensor_changed(self, entity_id, old_state, new_state):
         # brak stanu
@@ -356,6 +366,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if callable(self._heating_initial_trend_unsub):
             self._heating_initial_trend_unsub()
         self._heating_initial_trend_unsub = None
+        if callable(self._heating_sample_unsub):
+            self._heating_sample_unsub()
+        self._heating_sample_unsub = None
         self._temperature_samples.clear()
         self._heating_check_generation += 1
         self._heating_check_id = None
@@ -383,7 +396,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if (
             not self._heating_check_enabled
             or self._heating_error_active
-            or self._current_temperature is None
+            or self._hvac_action != "heating"
             or check_id != self._heating_check_id
         ):
             return
@@ -391,9 +404,43 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_initial_temperature = self._current_temperature
         self._heating_check_last_trend = None
         self._temperature_samples.clear()
-        self._record_temperature_sample(self._current_temperature)
-        self._schedule_initial_trend_calculation(check_id)
+        if self._current_temperature is not None:
+            self._record_temperature_sample(self._current_temperature)
+            self._schedule_initial_trend_calculation(check_id)
         self._schedule_heating_check()
+        self._schedule_heating_sample(check_id)
+
+    def _schedule_heating_sample(self, check_id):
+        """Collect periodic samples so the 10-minute trend has usable data."""
+        if callable(self._heating_sample_unsub):
+            self._heating_sample_unsub()
+        self._heating_sample_unsub = None
+        if (
+            self._heating_check_enabled
+            and self._hvac_action == "heating"
+            and not self._heating_error_active
+            and check_id == self._heating_check_id
+        ):
+            self._heating_sample_unsub = async_call_later(
+                self.hass,
+                60,
+                lambda now: self.hass.async_create_task(
+                    self._async_record_heating_sample(now, check_id)
+                ),
+            )
+
+    async def _async_record_heating_sample(self, now, check_id):
+        self._heating_sample_unsub = None
+        if (
+            check_id != self._heating_check_id
+            or not self._heating_check_enabled
+            or self._heating_error_active
+            or self._hvac_action != "heating"
+        ):
+            return
+        if self._current_temperature is not None:
+            self._record_temperature_sample(self._current_temperature)
+        self._schedule_heating_sample(check_id)
 
     def _schedule_initial_trend_calculation(self, check_id):
         if callable(self._heating_initial_trend_unsub):
@@ -448,22 +495,53 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_unsub = None
         if not self._heating_check_enabled or self._heating_error_active or self._hvac_action != "heating":
             return
-        if self._current_temperature is None or self._heating_check_initial_temperature is None:
+        if self._current_temperature is None:
+            _LOGGER.debug(
+                "Brak bieżącej temperatury podczas kontroli ogrzewania dla %s",
+                self.entity_id,
+            )
+            self._schedule_heating_check()
             return
 
-        if self._current_temperature > self._heating_check_initial_temperature + 0.1:
+        # If heating began while the temperature sensor had no valid state,
+        # establish the baseline at the first available reading.
+        if self._heating_check_initial_temperature is None:
+            self._heating_check_initial_temperature = self._current_temperature
+            self._heating_check_last_trend = None
+            self._temperature_samples.clear()
+            self._record_temperature_sample(self._current_temperature)
+            self._schedule_initial_trend_calculation(check_id)
+            self._schedule_heating_check()
+            return
+
+        if self._current_temperature >= self._heating_check_initial_temperature + 0.1:
             self._heating_check_initial_temperature = None
+            self._cancel_heating_check()
             self.synchronize_ha()
             return
 
         self._record_temperature_sample(self._current_temperature)
         trend = self._calculate_temperature_trend(10)
-        if trend is None or self._heating_check_last_trend is None:
+        if trend is None:
             _LOGGER.debug(
                 "Brak wystarczających danych trendu do kontroli ogrzewania dla %s",
                 self.entity_id,
             )
             self._schedule_heating_check()
+            return
+
+        # If the initial trend could not be collected, use the first valid
+        # trend available at a scheduled check as the comparison baseline.
+        if self._heating_check_last_trend is None:
+            self._heating_check_last_trend = trend
+            self._heating_check_initial_temperature = self._current_temperature
+            _LOGGER.debug(
+                "Ustalono zastępczy trend początkowy dla %s: %.4f °C/min",
+                self.entity_id,
+                trend,
+            )
+            self._schedule_heating_check()
+            self.synchronize_ha()
             return
 
         if trend > 0 or trend > self._heating_check_last_trend:
@@ -486,7 +564,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return
 
         # A flat trend without improvement matches neither Node-RED branch.
-        # End this check without declaring a heating failure.
+        # End this diagnostic cycle without declaring a heating failure.
+        self._cancel_heating_check()
+        self.synchronize_ha()
 
     def heat_off(self):
         self._cancel_heating_check()
@@ -533,6 +613,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
             # brak danych current_temperature -> nic nie robimy (idle)
             if self._current_temperature is None:
+                self._cancel_heating_check()
                 self._hvac_action = "idle"
                 return
 
