@@ -1,0 +1,29 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Ten termostat jest już skonfigurowany w Simplify Climate."
+    },
+    "step": {
+      "user": {
+        "error": {
+          "entity_not_found": "Wybrana encja nie istnieje lub nie jest obecnie dostępna w Home Assistant.",
+          "invalid_entity_domain": "Wybrano encję z nieprawidłowej domeny.",
+          "invalid_initial_temperature": "Temperatura początkowa musi mieścić się w zakresie 5–30°C i zmieniać się co 0,5°C."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Ustawienia Simplify Climate",
+        "data": {
+          "heating_check_enabled": "Kontrola skuteczności grzania"
+        },
+        "description": {
+          "init": "Włącz lub wyłącz automatyczną kontrolę skuteczności ogrzewania."
+        }
+      }
+    }
+  }
+}
