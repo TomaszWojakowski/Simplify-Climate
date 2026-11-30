@@ -3,8 +3,6 @@ from homeassistant.components.climate.const import ClimateEntityFeature
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.const import ATTR_TEMPERATURE, STATE_UNAVAILABLE, STATE_UNKNOWN
 from datetime import datetime, timedelta
-import aiohttp
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import json
 import numpy as np
 import homeassistant.helpers.event as event
