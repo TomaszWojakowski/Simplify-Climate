@@ -1,4 +1,4 @@
-""""Config flow for Simplify Climate."""
+"""Config flow for Simplify Climate."""
 
 import math
 
