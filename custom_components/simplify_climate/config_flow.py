@@ -21,7 +21,7 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     def async_get_options_flow(config_entry):
         """Return the options flow for an existing entry."""
-        return SimplifyClimateOptionsFlow(config_entry)
+        return SimplifyClimateOptionsFlow()
 
     async def async_step_user(self, user_input=None):
         """Handle the initial setup step."""
