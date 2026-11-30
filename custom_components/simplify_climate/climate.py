@@ -25,6 +25,8 @@ from math import isclose
 import asyncio
 from homeassistant.helpers import entity_platform
 
+from .const import DEFAULT_HEATING_CHECK_ENABLED, DEFAULT_INITIAL_TEMPERATURE
+
 _LOGGER = logging.getLogger(__name__)
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
@@ -37,8 +39,8 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     global_heating_entity = config_entry.options.get(
         "global_heating_entity", data.get("global_heating_entity")
     )
-    initial_temperature = data.get("initial_temperature", 20.0)
-    heating_check_enabled = config_entry.options.get("heating_check_enabled", True)
+    initial_temperature = data.get("initial_temperature", DEFAULT_INITIAL_TEMPERATURE)
+    heating_check_enabled = config_entry.options.get("heating_check_enabled", DEFAULT_HEATING_CHECK_ENABLED)
 
     # Tworzymy encję z parametrami
     climate = SimplifyClimate(
@@ -67,8 +69,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         temperature_sensor_entity: str,
         window_sensor_entity: str,
         global_heating_entity: str | None = None,
-        initial_temperature: float = 20.0,
-        heating_check_enabled: bool = True,
+        initial_temperature: float = DEFAULT_INITIAL_TEMPERATURE,
+        heating_check_enabled: bool = DEFAULT_HEATING_CHECK_ENABLED,
     ):
         self._name = name
         self._unique_id = f"simplify_climate_{self._name.lower().replace(' ', '_')}"

@@ -9,6 +9,17 @@
           "entity_not_found": "Wybrana encja nie istnieje lub nie jest obecnie dostępna w Home Assistant.",
           "invalid_entity_domain": "Wybrano encję z nieprawidłowej domeny.",
           "invalid_initial_temperature": "Temperatura początkowa musi mieścić się w zakresie 5–30°C i zmieniać się co 0,5°C."
+        },
+        "data": {
+          "name": "Nazwa urządzenia",
+          "climate_entity": "Encja termostatu",
+          "temperature_sensor_entity": "Czujnik temperatury",
+          "window_sensor_entity": "Czujnik otwarcia okna (opcjonalnie)",
+          "global_heating_entity": "Encja globalnego zapotrzebowania na ciepło",
+          "initial_temperature": "Temperatura początkowa"
+        },
+        "description": {
+          "user": "Wybierz encje Home Assistant używane przez tę instancję Simplify Climate."
         }
       }
     }

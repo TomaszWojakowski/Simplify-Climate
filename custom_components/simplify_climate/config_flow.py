@@ -6,24 +6,28 @@ from homeassistant import config_entries
 import voluptuous as vol
 from homeassistant.helpers.selector import selector
 
-from .const import DOMAIN
+from .const import (
+    DEFAULT_HEATING_CHECK_ENABLED,
+    DEFAULT_INITIAL_TEMPERATURE,
+    DOMAIN,
+)
 
 
 class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Simplify Climate."""
+    """Handle the configuration flow for Simplify Climate."""
 
     VERSION = 1
 
     @staticmethod
     def async_get_options_flow(config_entry):
+        """Return the options flow for an existing entry."""
         return SimplifyClimateOptionsFlow(config_entry)
 
     async def async_step_user(self, user_input=None):
-        """Initial step for config flow."""
+        """Handle the initial setup step."""
         errors = {}
 
         if user_input is not None:
-            # Check entity IDs, their domains and whether they currently exist.
             entities = {
                 "climate_entity": "climate",
                 "temperature_sensor_entity": "sensor",
@@ -45,9 +49,12 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 elif self.hass.states.get(entity_id) is None:
                     errors[field] = "entity_not_found"
 
-            # Accept only finite temperatures from 5 to 30°C in 0.5°C steps.
             try:
-                initial_temperature = float(user_input.get("initial_temperature", 20.0))
+                initial_temperature = float(
+                    user_input.get(
+                        "initial_temperature", DEFAULT_INITIAL_TEMPERATURE
+                    )
+                )
                 valid_temperature = (
                     math.isfinite(initial_temperature)
                     and 5 <= initial_temperature <= 30
@@ -59,7 +66,7 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 )
             except (TypeError, ValueError):
                 valid_temperature = False
-                initial_temperature = 20.0
+                initial_temperature = DEFAULT_INITIAL_TEMPERATURE
 
             if not valid_temperature:
                 errors["initial_temperature"] = "invalid_initial_temperature"
@@ -85,41 +92,42 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     },
                 )
 
-        schema = vol.Schema({
-            vol.Required(
-                "name",
-                description={"name": "Nazwa urządzenia", "suggested_value": "Simplify Climate"}
-            ): str,
-            vol.Required(
-                "climate_entity",
-                description={"name": "Encja termostatu"}
-            ): selector({"entity": {"domain": "climate"}}),
-            vol.Required(
-                "temperature_sensor_entity",
-                description={"name": "Sensor temperatury"}
-            ): selector({"entity": {"domain": "sensor"}}),
-            vol.Optional(
-                "window_sensor_entity",
-                description={"name": "Sensor otwarcia okna"}
-            ): selector({"entity": {"domain": "binary_sensor"}}),
-            vol.Required(
-                "global_heating_entity",
-                description={"name": "Encja globalnego zapotrzebowania na ciepło"}
-            ): selector({"entity": {"domain": "binary_sensor"}}),
-            vol.Required(
-                "initial_temperature",
-                default=20.0,
-                description={"name": "Temperatura początkowa"}
-            ): selector({
-                "number": {
-                    "min": 5,
-                    "max": 30,
-                    "step": 0.5,
-                    "unit_of_measurement": "°C",
-                    "mode": "box"
-                }
-            }),
-        })
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    "name",
+                    description={
+                        "suggested_value": "Simplify Climate",
+                    },
+                ): str,
+                vol.Required("climate_entity"): selector(
+                    {"entity": {"domain": "climate"}}
+                ),
+                vol.Required("temperature_sensor_entity"): selector(
+                    {"entity": {"domain": "sensor"}}
+                ),
+                vol.Optional("window_sensor_entity"): selector(
+                    {"entity": {"domain": "binary_sensor"}}
+                ),
+                vol.Required("global_heating_entity"): selector(
+                    {"entity": {"domain": "binary_sensor"}}
+                ),
+                vol.Required(
+                    "initial_temperature",
+                    default=DEFAULT_INITIAL_TEMPERATURE,
+                ): selector(
+                    {
+                        "number": {
+                            "min": 5,
+                            "max": 30,
+                            "step": 0.5,
+                            "unit_of_measurement": "°C",
+                            "mode": "box",
+                        }
+                    }
+                ),
+            }
+        )
 
         return self.async_show_form(
             step_id="user",
@@ -128,14 +136,14 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
 
-
 class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
-    """Options flow for an existing Simplify Climate entry."""
+    """Handle options for an existing Simplify Climate entry."""
 
     def __init__(self, config_entry):
         self.config_entry = config_entry
 
     async def async_step_init(self, user_input=None):
+        """Manage integration options."""
         if user_input is not None:
             global_heating_entity = user_input.get("global_heating_entity")
             if global_heating_entity:
@@ -151,6 +159,7 @@ class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
                         data_schema=self._get_options_schema(),
                         errors={"global_heating_entity": "entity_not_found"},
                     )
+
             return self.async_create_entry(title="", data=user_input)
 
         return self.async_show_form(
@@ -159,18 +168,22 @@ class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
         )
 
     def _get_options_schema(self):
-        """Build options schema, also allowing existing entries to set the source."""
+        """Build the options schema with defaults from the saved configuration."""
         current_global_heating_entity = self.config_entry.options.get(
             "global_heating_entity",
             self.config_entry.data.get("global_heating_entity"),
         )
-        return vol.Schema({
-            vol.Optional(
-                "heating_check_enabled",
-                default=self.config_entry.options.get("heating_check_enabled", True),
-            ): bool,
-            vol.Optional(
-                "global_heating_entity",
-                default=current_global_heating_entity,
-            ): selector({"entity": {"domain": "binary_sensor"}}),
-        })
+        return vol.Schema(
+            {
+                vol.Optional(
+                    "heating_check_enabled",
+                    default=self.config_entry.options.get(
+                        "heating_check_enabled", DEFAULT_HEATING_CHECK_ENABLED
+                    ),
+                ): bool,
+                vol.Optional(
+                    "global_heating_entity",
+                    default=current_global_heating_entity,
+                ): selector({"entity": {"domain": "binary_sensor"}}),
+            }
+        )
