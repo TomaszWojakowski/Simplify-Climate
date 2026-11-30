@@ -28,6 +28,7 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "climate_entity": "climate",
                 "temperature_sensor_entity": "sensor",
                 "window_sensor_entity": "binary_sensor",
+                "global_heating_entity": "binary_sensor",
             }
 
             for field, expected_domain in entities.items():
@@ -102,6 +103,10 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 description={"name": "Sensor otwarcia okna"}
             ): selector({"entity": {"domain": "binary_sensor"}}),
             vol.Required(
+                "global_heating_entity",
+                description={"name": "Encja globalnego zapotrzebowania na ciepło"}
+            ): selector({"entity": {"domain": "binary_sensor"}}),
+            vol.Required(
                 "initial_temperature",
                 default=20.0,
                 description={"name": "Temperatura początkowa"}
@@ -132,12 +137,40 @@ class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input=None):
         if user_input is not None:
+            global_heating_entity = user_input.get("global_heating_entity")
+            if global_heating_entity:
+                if global_heating_entity.partition(".")[0] != "binary_sensor":
+                    return self.async_show_form(
+                        step_id="init",
+                        data_schema=self._get_options_schema(),
+                        errors={"global_heating_entity": "invalid_entity_domain"},
+                    )
+                if self.hass.states.get(global_heating_entity) is None:
+                    return self.async_show_form(
+                        step_id="init",
+                        data_schema=self._get_options_schema(),
+                        errors={"global_heating_entity": "entity_not_found"},
+                    )
             return self.async_create_entry(title="", data=user_input)
 
-        schema = vol.Schema({
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self._get_options_schema(),
+        )
+
+    def _get_options_schema(self):
+        """Build options schema, also allowing existing entries to set the source."""
+        current_global_heating_entity = self.config_entry.options.get(
+            "global_heating_entity",
+            self.config_entry.data.get("global_heating_entity"),
+        )
+        return vol.Schema({
             vol.Optional(
                 "heating_check_enabled",
                 default=self.config_entry.options.get("heating_check_enabled", True),
             ): bool,
+            vol.Optional(
+                "global_heating_entity",
+                default=current_global_heating_entity,
+            ): selector({"entity": {"domain": "binary_sensor"}}),
         })
-        return self.async_show_form(step_id="init", data_schema=schema)
