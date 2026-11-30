@@ -7,7 +7,17 @@ from .const import DOMAIN
 
 
 async def async_setup(hass: HomeAssistant, config: dict):
-    """Nothing to do here, entities are added via config flow."""
+    """Register integration-specific entity services."""
+    from homeassistant.helpers.service import async_register_platform_entity_service
+
+    async_register_platform_entity_service(
+        hass,
+        service_domain=DOMAIN,
+        service_name="boost",
+        entity_domain="climate",
+        func="async_boost",
+        schema={},
+    )
     return True
 
 
