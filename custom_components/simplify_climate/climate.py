@@ -351,7 +351,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_id = None
 
     def _schedule_heating_check(self):
-        self._cancel_heating_check()
+        if callable(self._heating_check_unsub):
+            self._heating_check_unsub()
+        self._heating_check_unsub = None
         if (
             self._heating_check_enabled
             and self._hvac_action == "heating"
