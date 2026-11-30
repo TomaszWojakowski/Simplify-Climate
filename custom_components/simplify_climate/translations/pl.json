@@ -8,7 +8,9 @@
         "error": {
           "entity_not_found": "Wybrana encja nie istnieje lub nie jest obecnie dostępna w Home Assistant.",
           "invalid_entity_domain": "Wybrano encję z nieprawidłowej domeny.",
-          "invalid_initial_temperature": "Temperatura początkowa musi mieścić się w zakresie 5–30°C i zmieniać się co 0,5°C."
+          "invalid_initial_temperature": "Temperatura początkowa musi mieścić się w zakresie 5–30°C i zmieniać się co 0,5°C.",
+          "invalid_entity_domain": "Wybrano encję z nieprawidłowej domeny.",
+          "entity_not_found": "Wybrana encja nie istnieje lub nie jest obecnie dostępna w Home Assistant."
         }
       }
     }
@@ -17,11 +19,16 @@
     "step": {
       "init": {
         "title": "Ustawienia Simplify Climate",
+        "error": {
+          "invalid_entity_domain": "Wybrano encję z nieprawidłowej domeny.",
+          "entity_not_found": "Wybrana encja nie istnieje lub nie jest obecnie dostępna w Home Assistant."
+        },
         "data": {
-          "heating_check_enabled": "Kontrola skuteczności grzania"
+          "heating_check_enabled": "Kontrola skuteczności grzania",
+          "global_heating_entity": "Encja globalnego zapotrzebowania na ciepło"
         },
         "description": {
-          "init": "Włącz lub wyłącz automatyczną kontrolę skuteczności ogrzewania."
+          "init": "Włącz lub wyłącz automatyczną kontrolę skuteczności ogrzewania oraz wskaż źródło globalnego zapotrzebowania na ciepło."
         }
       }
     }

@@ -88,18 +88,22 @@ Rozdzielić temperaturę ustawianą bezpośrednio przez użytkownika od temperat
 
 ## Uporządkowanie globalnego zapotrzebowania na ciepło
 
-> **Status: do realizacji.** W kodzie nadal występuje bezpośrednie odwołanie do binary_sensor.potrzeba_grzania.
+> **Status: implementacja uzupełniona.** Źródło globalnego zapotrzebowania jest wskazywane w konfiguracji każdej instancji Simplify Climate.
 
 ### Cel
 
 Usunąć zależność integracji od konkretnej encji Home Assistant wpisanej na stałe w kodzie i określić jednoznaczny sposób uwzględniania globalnego zapotrzebowania na ciepło.
 
-### Zakres do zaprojektowania i realizacji
+### Przyjęte rozwiązanie
 
-- [ ] Zastąpić odwołania do konkretnego identyfikatora encji konfigurowalnym źródłem globalnego zapotrzebowania.
-- [ ] Ustalić, czy Simplify Climate jedynie odczytuje zewnętrzny sygnał zapotrzebowania, czy również agreguje zapotrzebowanie z pomieszczeń i udostępnia wynik jako własną encję.
-- [ ] Zachować rozdzielenie odpowiedzialności: sterowanie fizycznym piecem nie powinno być automatycznie przenoszone do integracji bez odrębnej decyzji projektowej.
-- [ ] Ujednolicić sposób korzystania z informacji o globalnym zapotrzebowaniu we wszystkich elementach integracji.
+- [x] Wskazywać encję globalnego zapotrzebowania w konfiguracji integracji; akceptowana jest encja z domeny `binary_sensor`.
+- [x] Odczytywać zewnętrzny sygnał — Simplify Climate nie agreguje samodzielnie zapotrzebowania z pomieszczeń i nie tworzy własnej encji globalnej.
+- [x] Zachować rozdzielenie odpowiedzialności: integracja nie steruje fizycznym piecem.
+- [x] Korzystać z tego samego skonfigurowanego źródła w `climate.py` i `sensor.py`.
+- [x] Nasłuchiwać zmian wskazanej encji, aby ponownie oceniać stan termostatu bez oczekiwania na zmianę temperatury.
+- [x] Udostępnić wybór źródła również w opcjach istniejących wpisów integracji, aby można je było uzupełnić bez usuwania i ponownego dodawania urządzeń.
+
+**Uwaga dotycząca istniejących konfiguracji:** wpisy utworzone przed tą zmianą nie mają zapisanego źródła. Należy wskazać je w opcjach Simplify Climate. Do czasu uzupełnienia pola integracja nie ma informacji o globalnym zapotrzebowaniu.
 
 ## Uzupełnienie konfiguracji i walidacji
 
@@ -115,11 +119,11 @@ Dokończyć config flow tak, aby konfiguracja była spójna z funkcjami integrac
 - [x] Udostępnić initial_temperature w formularzu i walidować zakres 5–30°C oraz krok 0,5°C.
 - [x] Dodać walidację domen i istnienia wybranych encji.
 - [x] Dodać kontrolę unikalności konfiguracji dla tego samego termostatu.
-- [ ] Uwzględnić w konfiguracji źródło globalnego zapotrzebowania, zgodnie z docelowym rozwiązaniem opisanym wyżej.
+- [x] Uwzględnić w konfiguracji źródło globalnego zapotrzebowania jako wybieraną encję `binary_sensor`.
 
 ## Likwidacja referencji do lokalnego Home Assistant
 
-> **Status: częściowo zrealizowane.** W aktualnym kodzie nie znaleziono prywatnego adresu IP, ręcznego tokenu ani aktywnych wywołań REST API. Nadal występuje zakodowana na stałe encja globalnego zapotrzebowania.
+> **Status: częściowo zrealizowane.** Usunięto zakodowaną na stałe encję globalnego zapotrzebowania; pozostał przegląd pozostałych plików integracji i dokumentacji.
 
 ### Cel
 
@@ -130,7 +134,7 @@ Usunąć z kodu wszystkie zależności wskazujące na konkretną, prywatną inst
 - [x] W aktualnym kodzie integracji nie znaleziono prywatnego adresu IP, hosta ani portu.
 - [x] W aktualnym kodzie nie znaleziono ręcznego uwierzytelniania Authorization: Bearer ani aktywnych wywołań REST API Home Assistant.
 - [x] Usunąć nieużywane importy związane z aiohttp i klientem HTTP z sensor.py.
-- [ ] Usunąć odwołania do binary_sensor.potrzeba_grzania z climate.py i sensor.py. Identyfikator zewnętrznej encji musi wynikać z konfiguracji, a nie być wpisany na stałe.
+- [x] Usunąć odwołania do konkretnego identyfikatora globalnego zapotrzebowania z `climate.py` i `sensor.py`; źródło wynika z konfiguracji.
 - [ ] Przejrzeć wszystkie pliki integracji pod kątem innych lokalnych identyfikatorów encji, adresów, nazw hostów, ścieżek i danych uwierzytelniających.
 - [x] Zachować referencje do encji wskazywanych przez użytkownika podczas konfiguracji, np. termostatu, czujnika temperatury i kontaktronu okna.
 - [ ] Sprawdzić dokumentację, przykłady konfiguracji i pliki pomocnicze pod kątem danych pochodzących z prywatnej instancji.
