@@ -34,6 +34,9 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     climate_entity = data.get("climate_entity")
     temperature_sensor_entity = data.get("temperature_sensor_entity")
     window_sensor_entity = data.get("window_sensor_entity")
+    global_heating_entity = config_entry.options.get(
+        "global_heating_entity", data.get("global_heating_entity")
+    )
     initial_temperature = data.get("initial_temperature", 20.0)
     heating_check_enabled = config_entry.options.get("heating_check_enabled", True)
 
@@ -43,6 +46,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         climate_entity=climate_entity,
         temperature_sensor_entity=temperature_sensor_entity,
         window_sensor_entity=window_sensor_entity,
+        global_heating_entity=global_heating_entity,
         initial_temperature=initial_temperature,
         heating_check_enabled=heating_check_enabled,
     )
@@ -56,7 +60,16 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     )
 
 class SimplifyClimate(RestoreEntity, ClimateEntity):
-    def __init__(self, name: str, climate_entity: str, temperature_sensor_entity: str, window_sensor_entity: str, initial_temperature: float = 20.0, heating_check_enabled: bool = True):
+    def __init__(
+        self,
+        name: str,
+        climate_entity: str,
+        temperature_sensor_entity: str,
+        window_sensor_entity: str,
+        global_heating_entity: str | None = None,
+        initial_temperature: float = 20.0,
+        heating_check_enabled: bool = True,
+    ):
         self._name = name
         self._unique_id = f"simplify_climate_{self._name.lower().replace(' ', '_')}"
         self._initial_temperature = float(initial_temperature)
@@ -67,6 +80,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._hvac_action = "idle"
         self._external_temp_sensor = temperature_sensor_entity
         self._external_window_sensor = window_sensor_entity
+        self._global_heating_entity = global_heating_entity
+        self._unsub_global_heating = None
         self._unsub_external_temp_sensor = None
         self._external_climate = climate_entity
         self._valve_open = None
@@ -98,6 +113,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             "valve_open": self._valve_open,
             "external_temperature_sensor": self._external_temp_sensor,
             "external_window_sensor": self._external_window_sensor,
+            "global_heating_entity": self._global_heating_entity,
             "external_climate": self._external_climate,
             "histeresis": self._histeresis,
             "heating_started": self._heating_started,
@@ -255,6 +271,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             finally:
                 self._unsub_external_window_sensor = None
         self._cancel_heating_check()
+        if callable(self._unsub_global_heating):
+            self._unsub_global_heating()
+            self._unsub_global_heating = None
         if callable(self._unsub_check_climate):
             self._unsub_check_climate()
             self._unsub_check_climate = None
@@ -299,6 +318,14 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 self.hass,
                 self._external_window_sensor,
                 self._handle_external_window_sensor_event
+            )
+
+        # Globalne zapotrzebowanie może zmienić decyzję o zamknięciu zaworu.
+        if self._global_heating_entity is not None:
+            self._unsub_global_heating = async_track_state_change_event(
+                self.hass,
+                self._global_heating_entity,
+                self._handle_global_heating_event,
             )
 
         # wymuś odświeżenie encji w HA (pokaże atrybuty)
@@ -597,16 +624,22 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             )
 
     def _main_heating(self):
-        try:
-            main_heating = self.hass.states.get("binary_sensor.potrzeba_grzania")
-            if main_heating:
-                if main_heating.state == "off":
-                    return False
-                else:
-                    return True
-        except:
-            pass
+        """Return the configured global heating-demand state."""
+        if self._global_heating_entity is None:
+            return None
+
+        main_heating = self.hass.states.get(self._global_heating_entity)
+        if main_heating is None:
+            return None
+        if main_heating.state == "on":
+            return True
+        if main_heating.state == "off":
+            return False
         return None
+
+    async def _handle_global_heating_event(self, event):
+        """Re-evaluate the climate when global heating demand changes."""
+        self.validate_and_write_to_ha()
 
     def validate_and_write_to_ha(self):
         try:

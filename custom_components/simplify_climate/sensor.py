@@ -23,29 +23,42 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     data = config_entry.data
     name = data.get("name", "Simplify Climate")
     climate_entity = data.get("climate_entity")
+    global_heating_entity = config_entry.options.get(
+        "global_heating_entity", data.get("global_heating_entity")
+    )
 
     # Tworzymy encję z parametrami
     heating_entity = ClimateHeatingEntity(
         name=name,
-        climate_entity = climate_entity,
-        sensor_type = "heating"
+        climate_entity=climate_entity,
+        global_heating_entity=global_heating_entity,
+        sensor_type="heating"
     )
     valve_open_entity = ClimateHeatingEntity(
         name=name,
-        climate_entity = climate_entity,
-        sensor_type = "valve open"
+        climate_entity=climate_entity,
+        global_heating_entity=global_heating_entity,
+        sensor_type="valve open"
     )
     eco_heating_entity = ClimateHeatingEntity(
         name=name,
-        climate_entity = climate_entity,
-        sensor_type = "eco heating"
+        climate_entity=climate_entity,
+        global_heating_entity=global_heating_entity,
+        sensor_type="eco heating"
     )
     async_add_entities([heating_entity, valve_open_entity, eco_heating_entity])
 
 class ClimateHeatingEntity(SensorEntity):
-    def __init__(self, name: str, climate_entity: str, sensor_type: str):
+    def __init__(
+        self,
+        name: str,
+        climate_entity: str,
+        global_heating_entity: str | None,
+        sensor_type: str,
+    ):
         self._sensor_type = sensor_type.lower().replace(' ', '_')
         self._external_climate = climate_entity
+        self._global_heating_entity = global_heating_entity
         self._simplify_climate = None
         self._attr_name = name + " " + sensor_type
         self._attr_unique_id = f"simplify_climate_heating_{self._attr_name.lower().replace(' ', '_')}"
@@ -102,19 +115,21 @@ class ClimateHeatingEntity(SensorEntity):
         return {
             "info": self._info,
             "external_climate": self._external_climate,
+            "global_heating_entity": self._global_heating_entity,
         }
 
     def _main_heating(self):
-        try:
-            main_heating = self.hass.states.get("binary_sensor.potrzeba_grzania")
-            if main_heating:
-                state = main_heating.state
-                if isinstance(state, str):
-                    return state.strip().lower() == "on"
-                else:
-                    return bool(state)
-        except:
-            pass
+        """Return the configured global heating-demand state."""
+        if self._global_heating_entity is None:
+            return None
+
+        main_heating = self.hass.states.get(self._global_heating_entity)
+        if main_heating is None:
+            return None
+        if main_heating.state == "on":
+            return True
+        if main_heating.state == "off":
+            return False
         return None
 
     def _calc_native_value(self):
