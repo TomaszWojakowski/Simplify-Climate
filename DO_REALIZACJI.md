@@ -148,9 +148,9 @@ Usunąć z kodu wszystkie zależności wskazujące na konkretną, prywatną inst
 
 ## Monitoring i odzyskiwanie reakcji termostatu zewnętrznego (Aqara)
 
-> **Status: specyfikacja przygotowana na branchu `feature/aqara-monitoring-recovery`; implementacja nie została rozpoczęta.**
+> **Status: implementacja naniesiona na branchu `feature/aqara-monitoring-recovery`; oczekuje na testy automatyczne i weryfikację na rzeczywistym Home Assistant.**
 
-Szczegółowy opis działania, warunków wykrywania, reakcji, zabezpieczeń współbieżności, otwartych decyzji i planu testów znajduje się w [`docs/aqara-monitoring-recovery.md`](docs/aqara-monitoring-recovery.md).
+Szczegółowy opis działania, warunków wykrywania, reakcji, zabezpieczeń współbieżności i statusu implementacji znajduje się w [`docs/aqara-monitoring-recovery.md`](docs/aqara-monitoring-recovery.md).
 
 ### Założenia nadrzędne
 
@@ -160,7 +160,7 @@ Szczegółowy opis działania, warunków wykrywania, reakcji, zabezpieczeń wsp�
 - Zabezpieczyć sekwencję przed równoległymi poleceniami i zmianą stanu w trakcie jej wykonywania.
 - Dla monitorowania rozpoczętego grzania przyjąć etapową ocenę trendu: po 10 min zapamiętać trend 0–10 min; po 30 min porównać trend 10–30 min z początkowym; po 60 min wymagać co najmniej 50% wartości oczekiwanej; od 90 min i dalej wymagać 100% wartości oczekiwanej, każdorazowo oceniając ostatnie 30 min.
 - Oczekiwana wartość trendu jest jednym wspólnym ustawieniem integracji dla wszystkich pomieszczeń; proponowana wartość domyślna to 0,3°C/30 min. Automatyczne uczenie się tej wartości pozostaje poza obecnym zakresem.
-- Nie rozpoczynać implementacji przed uzgodnieniem pozostałych otwartych decyzji wskazanych w specyfikacji.
+- Decyzje projektowe zostały uzgodnione. Pozostały testy automatyczne i weryfikacja na Home Assistant.
 
 
 ### Dodatkowe uzgodnienia — monitoring Aqary i obsługa błędów
@@ -192,7 +192,7 @@ Poniższe punkty uzupełniają wcześniejsze podsumowanie specyfikacji. Szczegó
 
 - Mechanizm A: pierwsze wysłanie komendy oraz maksymalnie **5 ponowień co 1 minutę** — łącznie maksymalnie 6 wysłań. Nie wykonuje resetu ani przełączenia na przeciwną wartość; wyłącznie weryfikuje przyjęcie oczekiwanej wartości przez Aqarę. Po niepowodzeniu zgłasza błąd i nie uruchamia B.
 - Mechanizm B po wyłączeniu: jeżeli po 30 minutach trend 10–30 min jest mniejszy od trendu 0–10 min i nie przekracza oczekiwanego trendu grzania, diagnostyka kończy się od razu bez kolejnych pomiarów i bez resetu.
-- Brak odczytu temperatury: daną kontrolę ponawiamy po minucie, maksymalnie **2 razy** (parametr wewnętrzny, domyślnie 2). Każde opóźnienie przesuwa dalszą diagnostykę o rzeczywisty czas. Zachowanie po wyczerpaniu obu ponowień pozostaje do rozstrzygnięcia przed implementacją.
+- Brak odczytu temperatury: daną kontrolę ponawiamy po minucie, maksymalnie **2 razy** (parametr wewnętrzny, domyślnie 2). Po wyczerpaniu ponowień zgłaszamy błąd i blokujemy grzanie. Każde opóźnienie przesuwa dalszą diagnostykę o rzeczywisty czas.
 - Limit restartów B: obecnie **1 pełna sekwencja resetująca** na cykl diagnostyczny. Parametr jest wewnętrzny i może być zmieniony w przyszłości.
 - Trend obliczamy i porównujemy z dokładnością do **5 miejsc po przecinku**, bez wcześniejszego zaokrąglania wartości używanej w decyzjach.
 - Po kontroli grzania w 30. minucie, jeśli oba wymagane warunki są spełnione (trend 10–30 większy od trendu 0–10 oraz spełnia oczekiwany próg), diagnostyka kończy się sukcesem bez oczekiwania na kontrolę po 60 minutach.
@@ -204,7 +204,25 @@ Poniższe punkty uzupełniają wcześniejsze podsumowanie specyfikacji. Szczegó
 - Po wyczerpaniu prób Mechanizmu A zgłaszamy błąd i blokujemy termostat; Mechanizm B nie startuje. Dodatkowo wysyłamy do Aqary 5°C, ale tej końcowej komendy nie weryfikujemy i nie ponawiamy.
 - Na aktualizację stanu Aqary po zwykłej komendzie czekamy maksymalnie 5 sekund.
 - Błąd kasujemy bezwarunkowo zarówno przy uruchomieniu Home Assistanta / starcie integracji, jak i przy ponownym załadowaniu wpisu integracji. Normalna logika regulatora później samodzielnie decyduje, czy grzanie ma wystartować.
-- **Pozostaje do ustalenia:** czy potwierdzenie wartości Aqary wymaga dokładnie 30°C/5°C, czy dopuszczamy tolerancję.
+- Potwierdzenie wartości Aqary: tolerancja **±1°C** (30°C: 29–31°C; 5°C: 4–6°C).
 
 
 - Kryterium potwierdzenia wartości Aqary: tolerancja **±1°C**. Dla komendy 30°C akceptujemy odczyt 29–31°C, a dla komendy 5°C — 4–6°C. Wysyłane wartości pozostają dokładnie 30°C i 5°C; na aktualizację stanu czekamy maksymalnie 5 sekund.
+
+ 
+### Status realizacji — branch `feature/aqara-monitoring-recovery`
+
+- [x] Mechanizm A — wysłanie właściwej komendy i maksymalnie 5 ponowień, z odstępem około minuty.
+- [x] Mechanizm A — potwierdzenie wartości z tolerancją ±1°C i czasem oczekiwania do 5 sekund.
+- [x] Niepowodzenie A — błąd, blokada grzania i końcowa komenda 5°C bez weryfikacji.
+- [x] Mechanizm B — diagnostyka trendu podczas grzania oraz po jego wyłączeniu, z użyciem dwóch pomiarów i rzeczywistych znaczników czasu.
+- [x] Trend liczony i porównywany z dokładnością do 5 miejsc po przecinku.
+- [x] Sekwencja odzyskiwania Aqary, ponowne odczytanie stanu regulatora i weryfikacja przywróconej wartości przez Mechanizm A.
+- [x] Jeden wewnętrzny restart na cykl diagnostyczny.
+- [x] Dwie próby ponowienia odczytu temperatury; po ich wyczerpaniu błąd i blokada grzania.
+- [x] Błąd blokuje udział termostatu w globalnym zapotrzebowaniu; bezpieczna wartość 5°C jest wysyłana przy błędzie.
+- [x] Kasowanie błędu przy starcie/reload integracji oraz na początku Boost; brak automatycznego kasowania przy zwykłej zmianie temperatury lub trybu.
+- [x] Usunięcie starego mechanizmu próbkowania temperatury co minutę.
+- [x] Ochrona przed równoległymi operacjami i nieaktualnymi callbackami przez identyfikator generacji.
+- [ ] Testy automatyczne i testy na rzeczywistym Home Assistant.
+- [ ] Weryfikacja scenariuszy zmiany żądania, restartu i unload/reload podczas aktywnego monitorowania.
