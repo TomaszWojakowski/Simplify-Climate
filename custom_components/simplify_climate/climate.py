@@ -9,7 +9,7 @@ from homeassistant.util import dt as dt_util
 
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.const import ATTR_TEMPERATURE, STATE_UNAVAILABLE, STATE_UNKNOWN
-from datetime import datetime, timedelta
+from datetime import timedelta
 import homeassistant.helpers.event as event
 from homeassistant.components.sensor import (
     SensorEntity,
@@ -151,8 +151,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._monitor_read_retries = 0
         self._unsub_check_climate = None
         self._started = False
-        self._lock = asyncio.Lock()
-        self._last_external_climate_set_temperature = datetime.now()
 
     @property
     def extra_state_attributes(self):
@@ -376,48 +374,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._unsub_check_climate = event.async_track_time_interval(
             self.hass, self.check_climate, timedelta(seconds=AQARA_STATE_TIMEOUT_SECONDS)
         )
-
-    def external_climate_set_temperature(self, new_temp):
-        self.hass.async_create_task(
-            self.async_external_climate_set_temperature(new_temp)
-        )
-
-    async def async_external_climate_set_temperature(self, new_temp):
-        #działąmy synchronicznie, żeby dwa wątki czasem nie ustawiły temperatury w tym samym czasie
-        async with self._lock:
-            # jeśli ustawiane mniej niż 5 sekund temu to nie ustawiamy i tak ustawi ją check_climate
-            if datetime.now() - self._last_external_climate_set_temperature < timedelta(seconds=10):
-                return
-
-            # sprawdź bieżącą temperaturę a jesli się nie da to przerywamy
-            # i tak jest zabezpieczenie check_climate, które jak będzie dostępny termostat to ją ustawi
-            temp = 0
-            try:
-                climate_state = self.hass.states.get(self._external_climate)
-                if climate_state is None:
-                    return
-                if climate_state.state not in ["heat"]:
-                    return
-                temp = float(climate_state.attributes.get("temperature"))
-            except:
-                pass
-
-            # jeśli ustawiana temperatura jest praktycznie taka sama jak już ustawiona to nie ustawiamy
-            if isclose(new_temp, temp, abs_tol=0.01):
-                return
-
-            # właściwe ustawienie temperatury
-            self.hass.async_create_task(
-                self.hass.services.async_call(
-                    domain="climate",
-                    service="set_temperature",
-                    service_data={
-                        "entity_id": self._external_climate, 
-                        "temperature": new_temp
-                    }
-                )
-            )
-            self._last_external_climate_set_temperature = datetime.now()
 
     async def async_boost(self):
         # Clear the latched error before evaluating whether heating can start.
