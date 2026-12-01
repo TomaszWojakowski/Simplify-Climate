@@ -24,9 +24,10 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.core import callback
 from math import isclose
 import asyncio
-from homeassistant.helpers import entity_platform
 
-from .const import DEFAULT_HEATING_CHECK_ENABLED, DEFAULT_INITIAL_TEMPERATURE
+from homeassistant.helpers import entity_registry as er
+
+from .const import DEFAULT_HEATING_CHECK_ENABLED, DEFAULT_INITIAL_TEMPERATURE, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,14 +55,40 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         heating_check_enabled=heating_check_enabled,
     )
     planned_climate = PlannedTemperatureClimate(climate, name)
+
+    # Keep entity IDs compatible with the previous integration.
+    # The configured physical thermostat is typically named <room>_urzadzenie.
+    base_object_id = climate_entity.partition(".")[2]
+    if base_object_id.endswith("_urzadzenie"):
+        base_object_id = base_object_id[: -len("_urzadzenie")]
+
+    entity_registry = er.async_get(hass)
+    for entity, object_id in (
+        (climate, base_object_id),
+        (planned_climate, f"{base_object_id}_plan"),
+    ):
+        registered_entity_id = entity_registry.async_get_entity_id(
+            "climate", DOMAIN, entity.unique_id
+        )
+        target_entity_id = f"climate.{object_id}"
+
+        if registered_entity_id:
+            if registered_entity_id != target_entity_id:
+                entity_registry.async_update_entity(
+                    registered_entity_id,
+                    new_entity_id=target_entity_id,
+                )
+        else:
+            entity_registry.async_get_or_create(
+                "climate",
+                DOMAIN,
+                entity.unique_id,
+                suggested_object_id=object_id,
+                config_entry=config_entry,
+            )
+
     async_add_entities([climate, planned_climate])
 
-    platform = entity_platform.async_get_current_platform()
-    platform.async_register_entity_service(
-        "boost",     # nazwa serwisu -> climate.boost
-        {},          # brak parametrów
-        "async_boost"  # nazwa metody w klasie SimplifyClimate
-    )
 
 class SimplifyClimate(RestoreEntity, ClimateEntity):
     def __init__(
@@ -439,9 +466,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             self._heating_check_unsub = async_call_later(
                 self.hass,
                 30 * 60,
-                lambda now: self.hass.async_create_task(
-                    self._async_check_heating(now, check_id)
-                ),
+                lambda now: self.hass.add_job(self._async_check_heating, now, check_id),
             )
 
     async def _async_begin_heating_check(self, check_id):
@@ -476,9 +501,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             self._heating_sample_unsub = async_call_later(
                 self.hass,
                 60,
-                lambda now: self.hass.async_create_task(
-                    self._async_record_heating_sample(now, check_id)
-                ),
+                lambda now: self.hass.add_job(self._async_record_heating_sample, now, check_id),
             )
 
     async def _async_record_heating_sample(self, now, check_id):
@@ -500,9 +523,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_initial_trend_unsub = async_call_later(
             self.hass,
             10 * 60,
-            lambda now: self.hass.async_create_task(
-                self._async_calculate_initial_trend(now, check_id)
-            ),
+            lambda now: self.hass.add_job(self._async_calculate_initial_trend, now, check_id),
         )
 
     async def _async_calculate_initial_trend(self, now, check_id):
