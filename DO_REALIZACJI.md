@@ -158,4 +158,6 @@ Szczegółowy opis działania, warunków wykrywania, reakcji, zabezpieczeń wsp�
 - Przy niezgodnej wartości zadanej ponawiać tę samą, aktualnie oczekiwaną komendę — bez sekwencji resetującej.
 - Przy potwierdzonym braku reakcji termicznej, mimo prawidłowej wartości zadanej, wykonać sekwencję przeciwną wartością skrajną przez około 5–10 sekund, a następnie przywrócić wartość wynikającą z aktualnego stanu regulatora.
 - Zabezpieczyć sekwencję przed równoległymi poleceniami i zmianą stanu w trakcie jej wykonywania.
-- Nie rozpoczynać implementacji przed uzgodnieniem otwartych decyzji wskazanych w specyfikacji.
+- Dla monitorowania rozpoczętego grzania przyjąć etapową ocenę trendu: po 10 min zapamiętać trend 0–10 min; po 30 min porównać trend 10–30 min z początkowym; po 60 min wymagać co najmniej 50% wartości oczekiwanej; od 90 min i dalej wymagać 100% wartości oczekiwanej, każdorazowo oceniając ostatnie 30 min.
+- Oczekiwana wartość trendu jest jednym wspólnym ustawieniem integracji dla wszystkich pomieszczeń; proponowana wartość domyślna to 0,3°C/30 min. Automatyczne uczenie się tej wartości pozostaje poza obecnym zakresem.
+- Nie rozpoczynać implementacji przed uzgodnieniem pozostałych otwartych decyzji wskazanych w specyfikacji.
