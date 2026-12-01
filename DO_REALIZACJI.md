@@ -25,7 +25,8 @@
 - [x] Po wykryciu przełączać zawór na pomiar zewnętrzny i wysyłać aktualną temperaturę z już skonfigurowanego czujnika pomieszczenia.
 - [x] Aktualizować wejście zewnętrznej temperatury przy zmianach odczytu.
 - [x] Przy niedostępności źródłowego czujnika lub błędzie przekazania temperatury zgłaszać błąd i blokować grzanie; nie przełączać automatycznie na czujnik wewnętrzny.
-- [ ] Testy automatyczne wykrywania i obsługi zewnętrznego pomiaru.
+- [x] Ponawiać wykrywanie brakujących encji: 10 razy co minutę, a następnie co godzinę przez 10 godzin; po sukcesie lub unload anulować dalsze próby.
+- [ ] Testy automatyczne wykrywania, harmonogramu ponowień i obsługi zewnętrznego pomiaru.
 - [ ] Test na rzeczywistym zaworze Zigbee2MQTT i czujniku temperatury.
 
 ## Rozdzielenie temperatury zadanej i temperatury według planu
