@@ -510,6 +510,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                         and self._heating_check_enabled
                     ):
                         self._start_thermal_monitor(monitor_mode, generation)
+                    elif generation == self._aqara_generation:
+                        self._monitor_mode = None
                     return
                 if attempt < AQARA_COMMAND_ATTEMPTS - 1:
                     await asyncio.sleep(AQARA_COMMAND_INTERVAL_SECONDS - AQARA_STATE_TIMEOUT_SECONDS)
