@@ -140,6 +140,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._external_temperature_select = None
         self._external_temperature_number = None
         self._external_temperature_lock = asyncio.Lock()
+        self._external_discovery_unsub = None
+        self._external_discovery_minute_retries = 0
+        self._external_discovery_hourly_retries = 0
         self._external_climate = climate_entity
         self._valve_open = None
         self._unsub_external_window_sensor = None
@@ -366,12 +369,11 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         """Enable and initialize external sensing when the valve exposes both controls."""
         select_entity, number_entity = self._discover_external_temperature_controls()
         if select_entity is None or number_entity is None:
-            self._logger.info(
-                "Brak kompletu opcjonalnych encji zewnętrznego pomiaru dla %s; "
-                "pozostaje standardowe sterowanie climate",
+            self._logger.debug(
+                "Nie znaleziono jeszcze kompletu encji zewnętrznego pomiaru dla %s",
                 self._external_climate,
             )
-            return
+            return False
 
         self._external_temperature_select = select_entity
         self._external_temperature_number = number_entity
@@ -385,7 +387,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             await self._async_fail_monitor(
                 "Niedostępny czujnik temperatury pomieszczenia wymagany przez zewnętrzny pomiar zaworu"
             )
-            return
+            return True
 
         try:
             async with self._external_temperature_lock:
@@ -412,6 +414,72 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             await self._async_fail_monitor(
                 f"Nie udało się skonfigurować zewnętrznego pomiaru temperatury: {err}"
             )
+        return True
+
+    def _schedule_external_temperature_discovery(self, delay: int):
+        """Schedule one retry for optional external-temperature entity discovery."""
+        if callable(self._external_discovery_unsub):
+            self._external_discovery_unsub()
+            self._external_discovery_unsub = None
+
+        @callback
+        def _run_discovery_retry(now):
+            self._external_discovery_unsub = None
+            self.hass.async_create_task(self._async_retry_external_temperature_discovery())
+
+        self._external_discovery_unsub = async_call_later(
+            self.hass, delay, _run_discovery_retry
+        )
+
+    async def _async_retry_external_temperature_discovery(self):
+        """Retry optional entity discovery: minutely first, then hourly."""
+        if self._external_temperature_number is not None:
+            return
+
+        self._logger.debug(
+            "Ponawianie wykrywania encji zewnętrznego pomiaru dla %s",
+            self._external_climate,
+        )
+        if await self._async_setup_external_temperature():
+            self._logger.info(
+                "Wykrywanie zewnętrznego pomiaru zakończone sukcesem dla %s",
+                self._external_climate,
+            )
+            self._external_discovery_minute_retries = 0
+            self._external_discovery_hourly_retries = 0
+            return
+
+        if self._external_discovery_minute_retries < 10:
+            self._external_discovery_minute_retries += 1
+            self._logger.debug(
+                "Brak encji zewnętrznego pomiaru dla %s; próba minutowa %s/10",
+                self._external_climate,
+                self._external_discovery_minute_retries,
+            )
+            self._schedule_external_temperature_discovery(60)
+            return
+
+        if self._external_discovery_hourly_retries < 10:
+            self._external_discovery_hourly_retries += 1
+            self._logger.info(
+                "Brak encji zewnętrznego pomiaru dla %s; próba godzinowa %s/10",
+                self._external_climate,
+                self._external_discovery_hourly_retries,
+            )
+            self._schedule_external_temperature_discovery(3600)
+            return
+
+        self._logger.info(
+            "Zakończono wykrywanie opcjonalnych encji zewnętrznego pomiaru dla %s; "
+            "pozostaje standardowe sterowanie climate",
+            self._external_climate,
+        )
+
+    def _cancel_external_temperature_discovery(self):
+        """Cancel any pending optional external-temperature discovery retry."""
+        if callable(self._external_discovery_unsub):
+            self._external_discovery_unsub()
+            self._external_discovery_unsub = None
 
     async def _async_write_external_temperature(self, temperature: float):
         """Send a valid room-temperature reading to the valve's external input."""
@@ -456,6 +524,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     async def async_will_remove_from_hass(self):
         """Wywoływane przy usuwaniu encji — odsubskrybuj listener."""
+        self._cancel_external_temperature_discovery()
         if callable(self._unsub_external_temp_sensor):
             try:
                 self._unsub_external_temp_sensor()
@@ -512,7 +581,10 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 self._handle_external_temp_sensor_event
             )
         # Detect optional external-temperature controls exposed by the physical thermostat.
-        await self._async_setup_external_temperature()
+        # If Zigbee entities are not registered yet, retry in the background:
+        # 10 times every minute, then once per hour for another 10 hours.
+        if not await self._async_setup_external_temperature():
+            self._schedule_external_temperature_discovery(60)
 
         # sensor okna
         if (self._external_window_sensor is not None):
