@@ -25,7 +25,7 @@ Są to obecne wartości robocze. Implementacja powinna korzystać ze wspólnych 
 
 ### Wykrywanie
 
-Po wysłaniu polecenia integracja sprawdza wartość zadaną zewnętrznego termostatu. Jeśli po czasie tolerancji nadal różni się od wartości oczekiwanej, wykrywa niezgodność.
+Po wysłaniu polecenia integracja czeka maksymalnie 5 sekund na aktualizację stanu Aqary, a następnie sprawdza odczytaną wartość zadaną z uwzględnieniem tolerancji ±1°C. Jeśli wartość nadal jest poza akceptowanym zakresem, wykrywa niezgodność.
 
 Należy uwzględnić opóźnienie Zigbee/raportowania, niedostępność encji i krok temperatury urządzenia. Brak odczytu nie może być traktowany jak konkretna, błędna wartość.
 
@@ -36,7 +36,7 @@ Należy uwzględnić opóźnienie Zigbee/raportowania, niedostępność encji i 
 3. Ograniczyć liczbę prób i częstotliwość ponawiania.
 4. Jeśli wartość nadal nie jest zgodna, zgłosić błąd synchronizacji/komunikacji z urządzeniem.
 
-Liczba prób, odstępy i czas tolerancji pozostają do ustalenia przed implementacją.
+Limit prób i odstępy ponowień są określone w dalszej części dokumentu: maksymalnie 5 ponowień co minutę, łącznie 6 wysłań. Czas oczekiwania na aktualizację stanu po każdej komendzie wynosi maksymalnie 5 sekund.
 
 ### Zakazy
 
@@ -137,7 +137,7 @@ Szczegóły reprezentacji stanów w atrybutach climate/binary_sensor, kody błę
 
 ## Pozostałe kwestie do doprecyzowania przed lub w trakcie implementacji
 
-- [ ] Dokładny czas tolerancji po wysłaniu polecenia przed uznaniem, że Aqara nie przyjęła wartości (z zachowaniem limitu 5 prób co minutę i maksymalnie 10 minut).
+- [x] Czas oczekiwania na aktualizację stanu Aqary po komendzie — maksymalnie 5 sekund.
 - [ ] Sposób prezentacji postępu i wyniku odzyskiwania w encjach diagnostycznych.
 - [ ] Szczegóły techniczne obsługi niedostępności czujnika temperatury i odraczania kontroli.
 
@@ -309,7 +309,7 @@ Poniższe decyzje są nadrzędne wobec wcześniejszych zapisów oznaczonych jako
 #### Czas potwierdzenia komendy Aqary
 
 - Po wysłaniu komendy oczekujemy maksymalnie **5 sekund** na aktualizację stanu Aqary, zanim uznamy, że wartość nie została jeszcze potwierdzona i podejmiemy kolejne działanie zgodnie z Mechanizmem A.
-- Nadal wymaga decyzji, czy potwierdzenie ma oznaczać dokładną wartość 30°C/5°C, czy dopuszczamy tolerancję. Nie ustalono również osobnego kryterium potwierdzania wartości po końcowej, awaryjnej komendzie 5°C — ta komenda z założenia nie jest weryfikowana.
+- Potwierdzenie zwykłej komendy wykorzystuje tolerancję ±1°C. Końcowa, awaryjna komenda 5°C po błędzie Mechanizmu A nie jest weryfikowana.
 
 #### Kasowanie błędu przy uruchomieniu i przeładowaniu
 
@@ -326,7 +326,7 @@ Kasowanie błędu w tych sytuacjach jest bezwarunkowe i nie zależy od tego, czy
 - [x] Co zrobić z Aqarą po błędzie Mechanizmu A — wysłać 5°C bez oczekiwania na potwierdzenie i bez weryfikacji skuteczności.
 - [x] Czas oczekiwania na aktualizację stanu Aqary po komendzie — maksymalnie 5 sekund.
 - [x] Kiedy kasować błąd — zarówno przy starcie integracji, jak i przy jej ponownym załadowaniu.
-- [ ] Czy wartość zadana Aqary ma być potwierdzana dokładnie (30°C/5°C), czy z tolerancją.
+- [x] Kryterium potwierdzenia wartości zadanej Aqary — tolerancja ±1°C (30°C: 29–31°C; 5°C: 4–6°C).
 
 
 #### Kryterium potwierdzenia wartości zadanej Aqary
