@@ -144,3 +144,18 @@ Usunąć z kodu wszystkie zależności wskazujące na konkretną, prywatną inst
 - [x] Sprawdzić dokumentację, przykłady konfiguracji i pliki pomocnicze pod kątem danych pochodzących z prywatnej instancji.
 
 **Wynik przeglądu:** repozytorium zawiera dokument `DO_REALIZACJI.md`, ale nie zawiera osobnego README ani przykładów konfiguracji YAML. W kodzie i dokumentacji nie znaleziono prywatnych adresów IP, nazw hostów, lokalnych ścieżek, danych uwierzytelniających ani stałych identyfikatorów encji globalnego zapotrzebowania. Referencje do encji wybieranych w formularzu pozostają celowe.
+
+
+## Monitoring i odzyskiwanie reakcji termostatu zewnętrznego (Aqara)
+
+> **Status: specyfikacja przygotowana na branchu `feature/aqara-monitoring-recovery`; implementacja nie została rozpoczęta.**
+
+Szczegółowy opis działania, warunków wykrywania, reakcji, zabezpieczeń współbieżności, otwartych decyzji i planu testów znajduje się w [`docs/aqara-monitoring-recovery.md`](docs/aqara-monitoring-recovery.md).
+
+### Założenia nadrzędne
+
+- Rozróżnić niezgodną wartość zadaną Aqary od braku reakcji termicznej mimo poprawnej wartości.
+- Przy niezgodnej wartości zadanej ponawiać tę samą, aktualnie oczekiwaną komendę — bez sekwencji resetującej.
+- Przy potwierdzonym braku reakcji termicznej, mimo prawidłowej wartości zadanej, wykonać sekwencję przeciwną wartością skrajną przez około 5–10 sekund, a następnie przywrócić wartość wynikającą z aktualnego stanu regulatora.
+- Zabezpieczyć sekwencję przed równoległymi poleceniami i zmianą stanu w trakcie jej wykonywania.
+- Nie rozpoczynać implementacji przed uzgodnieniem otwartych decyzji wskazanych w specyfikacji.
