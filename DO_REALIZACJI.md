@@ -186,3 +186,13 @@ Poniższe punkty uzupełniają wcześniejsze podsumowanie specyfikacji. Szczegó
 - Błąd blokuje udział termostatu w globalnym zapotrzebowaniu i nie znika samoczynnie. Jest kasowany świadomie przez użytkownika akcją Boost; Boost kasuje błąd zawsze przed oceną warunków uruchomienia grzania.
 - Przy każdym uruchomieniu integracji (boot) błąd jest zawsze czyszczony, niezależnie od tego, czy grzanie powinno wystartować. Decyzja o uruchomieniu grzania następuje później, według normalnej logiki regulatora.
 - Implementacja trendu nie powinna wykorzystywać poprzedniego rozwiązania opartego na próbkach i cyklicznym próbkowaniu co minutę; należy je zastąpić zapamiętywaniem ostatniej temperatury i rzeczywistego czasu jej pomiaru.
+
+
+#### Ostatnie doprecyzowania specyfikacji
+
+- Mechanizm A: pierwsze wysłanie komendy oraz maksymalnie **5 ponowień co 1 minutę** — łącznie maksymalnie 6 wysłań. Nie wykonuje resetu ani przełączenia na przeciwną wartość; wyłącznie weryfikuje przyjęcie oczekiwanej wartości przez Aqarę. Po niepowodzeniu zgłasza błąd i nie uruchamia B.
+- Mechanizm B po wyłączeniu: jeżeli po 30 minutach trend 10–30 min jest mniejszy od trendu 0–10 min i nie przekracza oczekiwanego trendu grzania, diagnostyka kończy się od razu bez kolejnych pomiarów i bez resetu.
+- Brak odczytu temperatury: daną kontrolę ponawiamy po minucie, maksymalnie **2 razy** (parametr wewnętrzny, domyślnie 2). Każde opóźnienie przesuwa dalszą diagnostykę o rzeczywisty czas. Zachowanie po wyczerpaniu obu ponowień pozostaje do rozstrzygnięcia przed implementacją.
+- Limit restartów B: obecnie **1 pełna sekwencja resetująca** na cykl diagnostyczny. Parametr jest wewnętrzny i może być zmieniony w przyszłości.
+- Trend obliczamy i porównujemy z dokładnością do **5 miejsc po przecinku**, bez wcześniejszego zaokrąglania wartości używanej w decyzjach.
+- Po kontroli grzania w 30. minucie, jeśli oba wymagane warunki są spełnione (trend 10–30 większy od trendu 0–10 oraz spełnia oczekiwany próg), diagnostyka kończy się sukcesem bez oczekiwania na kontrolę po 60 minutach.
