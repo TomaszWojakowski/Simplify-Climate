@@ -205,3 +205,6 @@ Poniższe punkty uzupełniają wcześniejsze podsumowanie specyfikacji. Szczegó
 - Na aktualizację stanu Aqary po zwykłej komendzie czekamy maksymalnie 5 sekund.
 - Błąd kasujemy bezwarunkowo zarówno przy uruchomieniu Home Assistanta / starcie integracji, jak i przy ponownym załadowaniu wpisu integracji. Normalna logika regulatora później samodzielnie decyduje, czy grzanie ma wystartować.
 - **Pozostaje do ustalenia:** czy potwierdzenie wartości Aqary wymaga dokładnie 30°C/5°C, czy dopuszczamy tolerancję.
+
+
+- Kryterium potwierdzenia wartości Aqary: tolerancja **±1°C**. Dla komendy 30°C akceptujemy odczyt 29–31°C, a dla komendy 5°C — 4–6°C. Wysyłane wartości pozostają dokładnie 30°C i 5°C; na aktualizację stanu czekamy maksymalnie 5 sekund.
