@@ -9,6 +9,7 @@ from homeassistant.helpers.selector import selector
 from .const import (
     DEFAULT_HEATING_CHECK_ENABLED,
     DEFAULT_INITIAL_TEMPERATURE,
+    DEFAULT_LOG_LEVEL,
     DOMAIN,
 )
 
@@ -182,5 +183,6 @@ class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
                     "global_heating_entity",
                     default=current_global_heating_entity,
                 ): selector({"entity": {"domain": "binary_sensor"}}),
+                vol.Optional("log_level", default=self.config_entry.options.get("log_level", DEFAULT_LOG_LEVEL)): selector({"select": {"options": [{"value": "ERROR", "label": "ERROR"}, {"value": "WARNING", "label": "WARNING"}, {"value": "INFO", "label": "INFO"}, {"value": "DEBUG", "label": "DEBUG"}], "mode": "dropdown"}}),
             }
         )
