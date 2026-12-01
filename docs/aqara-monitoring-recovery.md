@@ -288,7 +288,7 @@ Te ustalenia uzupełniają wcześniejszą specyfikację i są nadrzędne wobec s
 
 - **Mechanizm A:** pierwsze wysłanie komendy oraz maksymalnie 5 ponowień. Ponowienia co 1 minutę. Łącznie maksymalnie 6 wysłań. Nie wykonuje się resetu ani zmiany na przeciwną wartość — sprawdzamy wyłącznie, czy Aqara skutecznie przyjęła oczekiwaną wartość. Po wyczerpaniu ponowień / limitu czasu zgłaszany jest błąd i Mechanizm B nie startuje.
 - **Mechanizm B po wyłączeniu:** jeśli po 30 minutach odczyt trendu spełnia oba warunki (trend 10–30 min jest mniejszy od trendu 0–10 min oraz nie przekracza progu oczekiwanego trendu grzania), diagnostyka kończy się od razu. Nie wykonuje się dodatkowych pomiarów ani resetu.
-- **Brak odczytu temperatury:** daną kontrolę ponawiamy po minucie; jeśli odczyt nadal jest niemożliwy, ponawiamy ją jeszcze raz po kolejnej minucie. Liczba ponowień jest wewnętrznym parametrem, domyślnie 2. Opóźnienie przesuwa kolejne punkty diagnostyki o rzeczywisty czas oczekiwania. Po wyczerpaniu tych prób zachowanie wymaga doprecyzowania przed implementacją.
+- **Brak odczytu temperatury:** daną kontrolę ponawiamy po minucie; jeśli odczyt nadal jest niemożliwy, ponawiamy ją jeszcze raz po kolejnej minucie. Liczba ponowień jest wewnętrznym parametrem, domyślnie 2. Opóźnienie przesuwa kolejne punkty diagnostyki o rzeczywisty czas oczekiwania. Po wyczerpaniu tych prób zgłaszany jest błąd i blokowany jest udział termostatu w globalnym zapotrzebowaniu na ciepło.
 - **Restart Mechanizmu B:** na obecnym etapie przyjmujemy jeden restart — jedną pełną sekwencję resetującą i ponowne rozpoczęcie diagnostyki od początku. Parametr pozostaje wewnętrzny i może być zmieniony w przyszłości.
 - **Precyzja:** obliczenia i porównania trendu wykonujemy z dokładnością do 5 miejsc po przecinku. Nie zaokrąglamy wartości przed porównaniem.
 
@@ -325,7 +325,7 @@ Błąd jest kasowany w obu następujących sytuacjach:
 
 Kasowanie błędu w tych sytuacjach jest bezwarunkowe i nie zależy od tego, czy w danej chwili istnieją warunki do rozpoczęcia grzania. Po skasowaniu błędu normalna logika regulatora samodzielnie ocenia aktualny stan, temperaturę i zapotrzebowanie. Ręczne przeładowanie integracji również powoduje więc odblokowanie termostatu.
 
-#### Zaktualizowana lista decyzji przed implementacją
+#### Zaktualizowana lista uzgodnionych decyzji
 
 - [x] Co zrobić po wyczerpaniu dwóch ponowień odczytu temperatury — zgłosić błąd i zablokować grzanie danego termostatu.
 - [x] Co zrobić z Aqarą po błędzie Mechanizmu A — wysłać 5°C bez oczekiwania na potwierdzenie i bez weryfikacji skuteczności.
