@@ -693,8 +693,11 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if task is not None and task is not asyncio.current_task() and not task.done():
             task.cancel()
         # A latched failure must leave the physical valve in the safe closed state.
+        # Keep the send generation-bound so a later explicit Boost cannot be
+        # overwritten by this delayed emergency command.
+        failure_generation = self._aqara_generation
         try:
-            await self._async_send_aqara(5.0)
+            await self._async_send_aqara(5.0, failure_generation)
         except Exception:
             _LOGGER.exception("Nie udało się wysłać bezpiecznej wartości 5°C po błędzie")
         self.synchronize_ha()
