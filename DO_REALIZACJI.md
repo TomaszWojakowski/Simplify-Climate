@@ -175,3 +175,14 @@ Poniższe punkty uzupełniają wcześniejsze podsumowanie specyfikacji. Szczegó
 - Aktywny błąd blokuje udział danego termostatu w globalnym zapotrzebowaniu na ciepło do czasu ręcznej obsługi. Pozostałe termostaty działają niezależnie.
 - Dashboard sygnalizuje błąd na drugiej ikonie karty termostatu; jej akcja wywołuje Boost. Boost zawsze najpierw kasuje błąd, a dopiero później sprawdza, czy powinien rozpocząć grzanie. Brak warunków do startu grzania nie może uniemożliwić skasowania błędu.
 - Stara implementacja monitoringu opisana wyżej w tym pliku jest stanem istniejącym i wymaga zastąpienia zgodnie z aktualną specyfikacją. Nie należy traktować dawnych kryteriów płaskiego/ujemnego trendu jako obowiązujących dla nowego mechanizmu.
+
+
+#### Doprecyzowanie przed implementacją
+
+- Mechanizm A: po niezgodności wartości Aqary ponawia tę samą oczekiwaną komendę co 1 minutę, maksymalnie 5 prób w pierwszych 10 minutach. Niepowodzenie oznacza błąd, zablokowanie zapotrzebowania danego termostatu i przerwanie monitorowania; Mechanizm B nie startuje.
+- Trend jest obliczany wyłącznie z temperatury poprzedniego i bieżącego pomiaru oraz rzeczywistego czasu między nimi. Nie potrzeba historii próbek ani cyklicznego próbkowania. W chwili 0 zapamiętywana jest tylko temperatura; w 10. minucie obliczany i zapamiętywany jest trend początkowy; w 30. minucie trend liczony jest od pomiaru z 10. minuty (nominalnie 20 minut); w 60. minucie i kolejnych kontrolach — od poprzedniego pomiaru kontrolnego. Każdy wynik przelicza się na °C/30 min z użyciem rzeczywistego czasu między pomiarami.
+- Ta sama metoda dwóch pomiarów i rzeczywistego czasu obowiązuje po wyłączeniu grzania: pomiar początkowy w 0. minucie, trend początkowy w 10. minucie, porównanie trendu 10–30 z trendem 0–10 w 30. minucie.
+- Po wyczerpaniu limitu restartów Mechanizmu B zgłaszany jest błąd i blokowane jest zapotrzebowanie danego termostatu na grzanie.
+- Błąd blokuje udział termostatu w globalnym zapotrzebowaniu i nie znika samoczynnie. Jest kasowany świadomie przez użytkownika akcją Boost; Boost kasuje błąd zawsze przed oceną warunków uruchomienia grzania.
+- Przy każdym uruchomieniu integracji (boot) błąd jest zawsze czyszczony, niezależnie od tego, czy grzanie powinno wystartować. Decyzja o uruchomieniu grzania następuje później, według normalnej logiki regulatora.
+- Implementacja trendu nie powinna wykorzystywać poprzedniego rozwiązania opartego na próbkach i cyklicznym próbkowaniu co minutę; należy je zastąpić zapamiętywaniem ostatniej temperatury i rzeczywistego czasu jej pomiaru.
