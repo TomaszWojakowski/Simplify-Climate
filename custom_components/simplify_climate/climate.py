@@ -40,6 +40,8 @@ from .const import (
     LOG_LEVELS,
     DOMAIN,
     TEMPERATURE_READ_RETRIES,
+    INITIALIZATION_RETRIES,
+    INITIALIZATION_RETRY_INTERVAL_SECONDS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -143,6 +145,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._external_discovery_unsub = None
         self._external_discovery_minute_retries = 0
         self._external_discovery_hourly_retries = 0
+        self._initialization_unsub = None
+        self._initialization_retries = 0
         self._external_climate = climate_entity
         self._valve_open = None
         self._unsub_external_window_sensor = None
@@ -522,8 +526,106 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 f"Nie udało się przekazać temperatury do zaworu: {err}"
             )
 
+    def _schedule_initialization_retry(self):
+        """Schedule the next required-sensor initialization attempt."""
+        if callable(self._initialization_unsub):
+            self._initialization_unsub()
+            self._initialization_unsub = None
+
+        @callback
+        def _run_initialization_retry(now):
+            self._initialization_unsub = None
+            self.hass.async_create_task(self._async_initialize())
+
+        self._initialization_unsub = async_call_later(
+            self.hass, INITIALIZATION_RETRY_INTERVAL_SECONDS,
+            _run_initialization_retry,
+        )
+
+    async def _async_initialize(self):
+        """Wait for the required room-temperature sensor before starting control."""
+        if self._started or self._heating_error_active:
+            return
+
+        temp_state = (
+            self.hass.states.get(self._external_temp_sensor)
+            if self._external_temp_sensor else None
+        )
+        temperature = (
+            self._parse_sensor_state(temp_state.state)
+            if temp_state is not None else None
+        )
+
+        if temperature is None:
+            if self._initialization_retries < INITIALIZATION_RETRIES:
+                self._initialization_retries += 1
+                self._logger.warning(
+                    "Inicjalizacja %s: czujnik temperatury %s jest niedostępny; "
+                    "ponowienie %s/%s za %s s",
+                    self.entity_id,
+                    self._external_temp_sensor,
+                    self._initialization_retries,
+                    INITIALIZATION_RETRIES,
+                    INITIALIZATION_RETRY_INTERVAL_SECONDS,
+                )
+                self._schedule_initialization_retry()
+                return
+
+            await self._async_fail_monitor(
+                "Niedostępny czujnik temperatury pomieszczenia po "
+                f"{INITIALIZATION_RETRIES} ponowieniach inicjalizacji"
+            )
+            return
+
+        self._current_temperature = temperature
+        self._started = True
+        self._logger.info(
+            "Inicjalizacja %s zakończona; czujnik %s dostępny, temperatura %.2f°C",
+            self.entity_id,
+            self._external_temp_sensor,
+            temperature,
+        )
+
+        if self._external_temp_sensor is not None:
+            self._unsub_external_temp_sensor = async_track_state_change_event(
+                self.hass,
+                self._external_temp_sensor,
+                self._handle_external_temp_sensor_event,
+            )
+
+        # Optional external-temperature controls have their own discovery retries.
+        if not await self._async_setup_external_temperature():
+            self._schedule_external_temperature_discovery(60)
+
+        if self._external_window_sensor is not None:
+            window_state = self.hass.states.get(self._external_window_sensor)
+            self._window_open = (
+                window_state.state != "off" if window_state is not None else False
+            )
+            self._unsub_external_window_sensor = async_track_state_change_event(
+                self.hass,
+                self._external_window_sensor,
+                self._handle_external_window_sensor_event,
+            )
+
+        if self._global_heating_entity is not None:
+            self._unsub_global_heating = async_track_state_change_event(
+                self.hass,
+                self._global_heating_entity,
+                self._handle_global_heating_event,
+            )
+
+        self.validate_and_write_to_ha()
+        self._unsub_check_climate = event.async_track_time_interval(
+            self.hass, self.check_climate,
+            timedelta(seconds=AQARA_STATE_TIMEOUT_SECONDS),
+        )
+
     async def async_will_remove_from_hass(self):
         """Wywoływane przy usuwaniu encji — odsubskrybuj listener."""
+        if callable(self._initialization_unsub):
+            self._initialization_unsub()
+            self._initialization_unsub = None
         self._cancel_external_temperature_discovery()
         if callable(self._unsub_external_temp_sensor):
             try:
@@ -556,63 +658,28 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
 
     async def async_added_to_hass(self):
-        # wywołaj super() by RestoreEntity zarejestrował się poprawnie
+        # RestoreEntity must be initialized before restoring the previous target.
         await super().async_added_to_hass()
-        # Przywróć poprzednią temperaturę zadaną; initial_temperature działa tylko przy pierwszym uruchomieniu.
         last_state = await self.async_get_last_state()
         if last_state is not None:
-            restored_temperature = self._parse_sensor_state(last_state.attributes.get("temperature"))
+            restored_temperature = self._parse_sensor_state(
+                last_state.attributes.get("temperature")
+            )
             if restored_temperature is not None:
                 self._target_temperature = restored_temperature
+
         # A latched error is intentionally cleared on HA startup and integration reload.
         self._error = False
         self._error_message = ""
         self._heating_error_active = False
-        self._logger.info("Encja %s uruchomiona; wyczyszczono zapamiętany błąd", self.entity_id)
-
-        # sensor temperatury
-        if (self._external_temp_sensor is not None):
-            temp_state = self.hass.states.get(self._external_temp_sensor)
-            if temp_state:
-                self._current_temperature = self._parse_sensor_state(temp_state.state)
-            self._unsub_external_temp_sensor = async_track_state_change_event(
-                self.hass,
-                self._external_temp_sensor,
-                self._handle_external_temp_sensor_event
-            )
-        # Detect optional external-temperature controls exposed by the physical thermostat.
-        # If Zigbee entities are not registered yet, retry in the background:
-        # 10 times every minute, then once per hour for another 10 hours.
-        if not await self._async_setup_external_temperature():
-            self._schedule_external_temperature_discovery(60)
-
-        # sensor okna
-        if (self._external_window_sensor is not None):
-            window_state = self.hass.states.get(self._external_window_sensor)
-            if window_state:
-                self._window_open = window_state.state != "off"
-            else:
-                self._window_open = False
-            self._unsub_external_window_sensor = async_track_state_change_event(
-                self.hass,
-                self._external_window_sensor,
-                self._handle_external_window_sensor_event
-            )
-
-        # Globalne zapotrzebowanie może zmienić decyzję o zamknięciu zaworu.
-        if self._global_heating_entity is not None:
-            self._unsub_global_heating = async_track_state_change_event(
-                self.hass,
-                self._global_heating_entity,
-                self._handle_global_heating_event,
-            )
-
-        # wymuś odświeżenie encji w HA (pokaże atrybuty)
-        self.validate_and_write_to_ha()
-
-        self._unsub_check_climate = event.async_track_time_interval(
-            self.hass, self.check_climate, timedelta(seconds=AQARA_STATE_TIMEOUT_SECONDS)
+        self._logger.info(
+            "Encja %s załadowana; rozpoczynam inicjalizację wymaganych czujników",
+            self.entity_id,
         )
+
+        # No heating decisions, valve commands, or watchdog checks run until the
+        # required room-temperature sensor has a valid numeric state.
+        await self._async_initialize()
 
     async def async_boost(self):
         # Clear the latched error before evaluating whether heating can start.
@@ -1008,6 +1075,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     def validate_and_write_to_ha(self):
         try:
+            if not self._started:
+                return
 
             # Explicit stop conditions must be processed even if the room
             # temperature sensor is unavailable.
@@ -1076,7 +1145,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     async def check_climate(self, now):
         """Fallback watchdog; it never competes with an active A/B operation."""
-        if self._heating_error_active:
+        if not self._started or self._heating_error_active:
             return
         if self._aqara_task is not None and not self._aqara_task.done():
             return
