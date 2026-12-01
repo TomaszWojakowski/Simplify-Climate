@@ -97,6 +97,17 @@ Jeżeli żądanie zmieni się w trakcie sekwencji, przywrócić nową wartość 
 - Uruchomienie Home Assistanta oraz ponowne załadowanie wpisu integracji bezwarunkowo kasują błąd. Normalna logika regulatora później samodzielnie ocenia, czy grzanie powinno wystartować.
 - Zwykłe wyłączenie termostatu i otwarcie okna muszą zamykać zawór także wtedy, gdy czujnik temperatury jest niedostępny. Brak temperatury nie może blokować polecenia zamknięcia.
 
+## Diagnostyczne logowanie
+
+Poziom logowania jest ustawiany osobno w opcjach każdego wpisu integracji Simplify Climate. Dostępne poziomy:
+
+- `ERROR` — wyłącznie błędy i blokady ogrzewania.
+- `WARNING` — ostrzeżenia oraz błędy.
+- `INFO` — podstawowy przebieg pracy, uruchomienie wpisu, wysyłanie komend, potwierdzenia i zakończenie diagnostyki.
+- `DEBUG` — szczegóły prób Mechanizmu A, odczytów i znaczników czasu Mechanizmu B, wyliczonych trendów, progów, generacji operacji i sekwencji odzyskiwania.
+
+Domyślny poziom to `INFO`. Poziom dotyczy konkretnego wpisu integracji, więc zmiana ustawień jednego termostatu nie powinna zmieniać szczegółowości logów pozostałych wpisów. Logi są zapisywane w standardowym logu Home Assistant pod loggerem integracji. Zwiększenie szczegółowości do `DEBUG` warto włączyć na czas diagnozowania problemu, a po zebraniu danych wrócić do `INFO`.
+
 ## Status implementacji
 
 - [x] A: 6 wysłań maksymalnie, tolerancja ±1°C, timeout 5 s.
