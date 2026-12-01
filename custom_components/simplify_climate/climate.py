@@ -256,9 +256,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     async def _external_temp_sensor_changed(self, entity_id, old_state, new_state):
         # ignoruj brak stanu
         if new_state is None:
-            if (self._current_temperature is None):
-                return
             self._current_temperature = None
+            if self._external_temperature_number is not None:
+                await self._async_update_external_temperature(None)
             self.validate_and_write_to_ha()
             return
 
