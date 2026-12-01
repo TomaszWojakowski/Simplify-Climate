@@ -563,9 +563,15 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     def _schedule_monitor_check(self, delay: int, method, generation: int):
         if callable(self._monitor_timer_unsub):
             self._monitor_timer_unsub()
+
+        @callback
+        def _run_monitor_check(now):
+            if generation != self._aqara_generation or self._heating_error_active:
+                return
+            self.hass.async_create_task(method(generation))
+
         self._monitor_timer_unsub = async_call_later(
-            self.hass, delay,
-            lambda now: self.hass.async_create_task(method(generation)),
+            self.hass, delay, _run_monitor_check
         )
 
     async def _async_monitor_temperature(self, generation: int, retry_method):
