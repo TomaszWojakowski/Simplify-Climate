@@ -161,3 +161,17 @@ Szczegółowy opis działania, warunków wykrywania, reakcji, zabezpieczeń wsp�
 - Dla monitorowania rozpoczętego grzania przyjąć etapową ocenę trendu: po 10 min zapamiętać trend 0–10 min; po 30 min porównać trend 10–30 min z początkowym; po 60 min wymagać co najmniej 50% wartości oczekiwanej; od 90 min i dalej wymagać 100% wartości oczekiwanej, każdorazowo oceniając ostatnie 30 min.
 - Oczekiwana wartość trendu jest jednym wspólnym ustawieniem integracji dla wszystkich pomieszczeń; proponowana wartość domyślna to 0,3°C/30 min. Automatyczne uczenie się tej wartości pozostaje poza obecnym zakresem.
 - Nie rozpoczynać implementacji przed uzgodnieniem pozostałych otwartych decyzji wskazanych w specyfikacji.
+
+
+### Dodatkowe uzgodnienia — monitoring Aqary i obsługa błędów
+
+Poniższe punkty uzupełniają wcześniejsze podsumowanie specyfikacji. Szczegółowa treść znajduje się w pliku docs/aqara-monitoring-recovery.md.
+
+- Mechanizm A ma pierwszeństwo przed B: maksymalnie 5 prób w pierwszych 10 minutach. Przy niezgodnej wartości ponawiana jest ta sama oczekiwana komenda. Dopiero potwierdzenie wartości kończy A i pozwala uruchomić B. Niepowodzenie A oznacza błąd i przerwanie całego monitorowania; B nie startuje.
+- Podczas grzania Mechanizm B ocenia trend po 10, 30, 60, 90 minutach i dalej co 30 minut. Po wykryciu braku reakcji resetuje Aqarę, a po potwierdzeniu wartości rozpoczyna całą sekwencję pomiarową od początku.
+- Po wyłączeniu grzania Mechanizm B wykonuje wyłącznie kontrole po 10 i 30 minutach. Po niespełnieniu warunku spadku trendu resetuje Aqarę i rozpoczyna całą parę kontroli od początku.
+- Liczba restartów B jest wspólnym wewnętrznym parametrem dla grzania i wyłączenia, domyślnie 1; nie jest wystawiona w konfiguracji użytkownika.
+- Po wyłączeniu grzania błąd jest zgłaszany wyłącznie wtedy, gdy trend przekracza oczekiwany trend grzania (domyślnie 0,3°C/30 min). Trend równy lub niższy od progu nie powoduje błędu, nawet jeśli nie spadł względem pierwszego okna.
+- Aktywny błąd blokuje udział danego termostatu w globalnym zapotrzebowaniu na ciepło do czasu ręcznej obsługi. Pozostałe termostaty działają niezależnie.
+- Dashboard sygnalizuje błąd na drugiej ikonie karty termostatu; jej akcja wywołuje Boost. Boost zawsze najpierw kasuje błąd, a dopiero później sprawdza, czy powinien rozpocząć grzanie. Brak warunków do startu grzania nie może uniemożliwić skasowania błędu.
+- Stara implementacja monitoringu opisana wyżej w tym pliku jest stanem istniejącym i wymaga zastąpienia zgodnie z aktualną specyfikacją. Nie należy traktować dawnych kryteriów płaskiego/ujemnego trendu jako obowiązujących dla nowego mechanizmu.
