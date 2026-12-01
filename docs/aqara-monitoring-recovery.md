@@ -97,6 +97,14 @@ Jeżeli żądanie zmieni się w trakcie sekwencji, przywrócić nową wartość 
 - Uruchomienie Home Assistanta oraz ponowne załadowanie wpisu integracji bezwarunkowo kasują błąd. Normalna logika regulatora później samodzielnie ocenia, czy grzanie powinno wystartować.
 - Zwykłe wyłączenie termostatu i otwarcie okna muszą zamykać zawór także wtedy, gdy czujnik temperatury jest niedostępny. Brak temperatury nie może blokować polecenia zamknięcia.
 
+## Inicjalizacja po załadowaniu integracji
+
+Każda encja Simplify Climate przed rozpoczęciem sterowania ogrzewaniem musi zakończyć inicjalizację wymaganego czujnika temperatury pomieszczenia wskazanego w konfiguracji. Pierwsza próba odczytu odbywa się natychmiast po załadowaniu encji. Jeśli stan czujnika jest unknown, unavailable, nie istnieje albo nie daje się sparsować jako liczba, integracja ponawia próbę co 60 sekund, maksymalnie 10 razy (pierwsza próba plus 10 ponowień).
+
+Do czasu udanej inicjalizacji integracja nie podejmuje decyzji o grzaniu, nie wysyła komend sterujących zaworem, nie uruchamia Mechanizmu A/B ani watchdogu. Po uzyskaniu poprawnego odczytu rejestruje listenery, konfiguruje opcjonalny zewnętrzny pomiar zaworu, a następnie rozpoczyna normalną pracę. Wykrywanie opcjonalnych encji Aqary zachowuje własny, niezależny harmonogram ponowień.
+
+Jeśli czujnik nie będzie dostępny po wszystkich 10 ponowieniach, integracja zgłasza blokujący błąd i podejmuje dotychczasową próbę bezpiecznego zamknięcia zaworu. Ponowienia inicjalizacji są anulowane przy usuwaniu/przeładowaniu encji. Po zakończonej inicjalizacji późniejsza utrata czujnika jest obsługiwana przez dotychczasową logikę pracy, a nie przez procedurę startową.
+
 ## Automatyczne wykrywanie zewnętrznego czujnika temperatury
 
 Obsługa zewnętrznego pomiaru jest opcjonalnym rozszerzeniem. Nie wymaga wyboru producenta ani dodatkowego pola w konfiguracji wpisu Simplify Climate.
