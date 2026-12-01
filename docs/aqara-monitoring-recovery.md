@@ -56,18 +56,35 @@ Przykłady:
 
 Temperatura pomieszczenia reaguje z opóźnieniem. Nie wolno diagnozować awarii na podstawie pojedynczego odczytu ani braku natychmiastowej zmiany. Reakcja termiczna jest pośrednim wskaźnikiem — nie jest bezpośrednim pomiarem położenia zaworu.
 
-### Powiązanie z istniejącą diagnostyką ogrzewania
+### Monitorowanie skuteczności rozpoczętego grzania — uzgodnione założenia
 
-Dla rozpoczęcia grzania należy uwzględnić istniejącą diagnostykę opisaną w DO_REALIZACJI.md:
-- próbki temperatury i trend z okna 10 minut;
-- pierwsza ocena po 30 minutach, kolejne co 30 minut, jeśli diagnostyka jest kontynuowana;
-- wzrost o co najmniej 0,1°C kończy kontrolę jako skuteczną;
-- trend dodatni lub poprawiający się może uzasadniać dalszą obserwację;
-- brak próbek nie może być interpretowany jako trend zerowy.
+Dotychczasowa logika oceny trendu wymaga zastąpienia. Nowy mechanizm ma oceniać dynamikę wzrostu temperatury według kolejnych przedziałów czasowych od rozpoczęcia grzania.
 
-Przed implementacją trzeba przejrzeć obecną logikę, w szczególności zachowanie płaskiego trendu oraz wpływ nasłonecznienia. Dodatni trend nie może automatycznie dowodzić, że temperatura rośnie dzięki grzejnikowi.
+Wszystkie trendy są wyrażane w tej samej jednostce: °C/30 min. Trend dla danego przedziału jest obliczany na podstawie próbek temperatury z tego przedziału.
 
-Dla zakończenia grzania trzeba osobno zaprojektować wiarygodne kryteria. Bezwładność cieplna pomieszczenia oznacza, że temperatura może nie zacząć spadać przez dłuższy czas. Nie należy automatycznie przenosić kryteriów diagnostyki grzania na diagnostykę zatrzymania.
+| Czas od rozpoczęcia grzania | Analizowany przedział | Wymagany warunek |
+|---|---|---|
+| 10 min | 0–10 min | Obliczenie i zapamiętanie trendu początkowego; bez oceny skuteczności |
+| 30 min | 10–30 min | Trend musi być większy niż trend z okresu 0–10 min |
+| 60 min | Ostatnie 30 min (30–60) | Trend musi osiągnąć co najmniej 50% wartości oczekiwanej |
+| 90 min | Ostatnie 30 min (60–90) | Trend musi osiągnąć co najmniej 100% wartości oczekiwanej |
+| Każde kolejne 30 min | Ostatnie 30 min | Trend musi osiągnąć co najmniej 100% wartości oczekiwanej |
+
+W kontroli po 30 minutach porównujemy dwa różne przedziały: 10–30 min oraz 0–10 min. Od kontroli po 60 minutach zawsze analizujemy wyłącznie ostatnie 30 minut, a nie średni trend od początku grzania.
+
+### Wspólna konfiguracja oczekiwanego trendu
+
+- Oczekiwany trend jest jednym wspólnym parametrem konfiguracji całej integracji, jednakowym dla wszystkich pomieszczeń.
+- Proponowana wartość domyślna: **0,3°C/30 min**.
+- Próg 50% przy kontroli po 60 minutach oznacza domyślnie **0,15°C/30 min**.
+- Od kontroli po 90 minutach wymagane jest pełne **0,3°C/30 min** (lub odpowiednio 100% skonfigurowanej wartości).
+- Uczenie się instalacji i automatyczne wyznaczanie wartości oczekiwanego trendu nie wchodzą w zakres obecnych założeń. Mogą zostać rozważone w późniejszym etapie.
+
+Trend temperatury jest wskaźnikiem pośrednim. Nasłonecznienie również może powodować wzrost temperatury; na obecnym etapie akceptujemy to ograniczenie i nie próbujemy rozpoznawać źródła wzrostu.
+
+Brak wystarczających próbek lub niedostępność czujnika nie może być interpretowana jako trend zerowy ani jako niespełnienie progu. W takim przypadku kontrolę należy odroczyć i ponowić po zebraniu wystarczających danych.
+
+Powyższe kryteria dotyczą rozpoczęcia i trwania grzania. Dla zakończenia grzania trzeba osobno zaprojektować wiarygodne kryteria. Bezwładność cieplna pomieszczenia oznacza, że temperatura może nie zacząć spadać przez dłuższy czas. Nie należy automatycznie przenosić kryteriów diagnostyki grzania na diagnostykę zatrzymania.
 
 ### Reakcja — sekwencja wymuszająca reakcję
 
