@@ -2,7 +2,7 @@
 
 ## Cel i zakres
 
-Dokument opisuje projekt mechanizmu dla Simplify Climate. Na tym etapie jest to wyłącznie specyfikacja — implementacja nastąpi w osobnym kroku.
+Dokument zawiera specyfikację oraz status implementacji mechanizmu dla Simplify Climate. Implementacja została naniesiona na branch `feature/aqara-monitoring-recovery`; testy integracyjne na rzeczywistym Home Assistant pozostają do wykonania.
 
 Mechanizm rozróżnia dwa niezależne rodzaje problemów:
 
@@ -82,7 +82,7 @@ W kontroli po 30 minutach porównujemy dwa różne przedziały: 10–30 min oraz
 
 Trend temperatury jest wskaźnikiem pośrednim. Nasłonecznienie również może powodować wzrost temperatury; na obecnym etapie akceptujemy to ograniczenie i nie próbujemy rozpoznawać źródła wzrostu.
 
-Niedostępność bieżącej temperatury nie może być interpretowana jako trend zerowy ani jako niespełnienie progu. Jeśli odczyt temperatury jest niemożliwy w zaplanowanym punkcie kontrolnym, tę samą kontrolę należy ponowić po 1 minucie. Jeśli odczyt nadal jest niemożliwy, należy ponowić ją jeszcze raz po kolejnej minucie. Liczba ponowień jest wewnętrznym parametrem integracji, domyślnie **2** (maksymalnie dwie próby ponowienia po pierwszej nieudanej kontroli). Każda taka próba przesuwa dalszy harmonogram diagnostyki o czas opóźnienia — nie należy pomijać kontroli ani traktować braku odczytu jako wartości temperatury. Sposób postępowania po wyczerpaniu tych dwóch ponowień wymaga osobnego rozstrzygnięcia przed implementacją. Do obliczenia trendu wystarczą dwa pomiary: temperatura z poprzedniego punktu kontrolnego i temperatura bieżąca, wraz z rzeczywistymi znacznikami czasu.
+Niedostępność bieżącej temperatury nie może być interpretowana jako trend zerowy ani jako niespełnienie progu. Jeśli odczyt temperatury jest niemożliwy w zaplanowanym punkcie kontrolnym, tę samą kontrolę należy ponowić po 1 minucie. Jeśli odczyt nadal jest niemożliwy, należy ponowić ją jeszcze raz po kolejnej minucie. Liczba ponowień jest wewnętrznym parametrem integracji, domyślnie **2** (maksymalnie dwie próby ponowienia po pierwszej nieudanej kontroli). Każda taka próba przesuwa dalszy harmonogram diagnostyki o czas opóźnienia — nie należy pomijać kontroli ani traktować braku odczytu jako wartości temperatury. Po wyczerpaniu dwóch ponowień zgłaszany jest błąd i blokowany jest udział termostatu w globalnym zapotrzebowaniu na ciepło. Do obliczenia trendu wystarczą dwa pomiary: temperatura z poprzedniego punktu kontrolnego i temperatura bieżąca, wraz z rzeczywistymi znacznikami czasu.
 
 Powyższe kryteria dotyczą rozpoczęcia i trwania grzania. Dla zakończenia grzania trzeba osobno zaprojektować wiarygodne kryteria. Bezwładność cieplna pomieszczenia oznacza, że temperatura może nie zacząć spadać przez dłuższy czas. Nie należy automatycznie przenosić kryteriów diagnostyki grzania na diagnostykę zatrzymania.
 
@@ -135,11 +135,16 @@ Szczegóły reprezentacji stanów w atrybutach climate/binary_sensor, kody błę
 - Integracja nadal nie steruje fizycznym piecem; korzysta z istniejącego zewnętrznego sygnału globalnego zapotrzebowania.
 - Node-RED nie powinien równolegle sterować tym samym termostatem ani realizować drugiej kopii diagnostyki.
 
-## Pozostałe kwestie do doprecyzowania przed lub w trakcie implementacji
+## Status decyzji i zakresu
 
-- [x] Czas oczekiwania na aktualizację stanu Aqary po komendzie — maksymalnie 5 sekund.
-- [ ] Sposób prezentacji postępu i wyniku odzyskiwania w encjach diagnostycznych.
-- [ ] Szczegóły techniczne obsługi niedostępności czujnika temperatury i odraczania kontroli.
+- [x] Czas oczekiwania na aktualizację stanu Aqary — maksymalnie 5 sekund.
+- [x] Potwierdzanie wartości Aqary z tolerancją ±1°C.
+- [x] Obsługa niedostępności temperatury — dwie próby ponowienia co minutę, następnie błąd i blokada grzania.
+- [x] Błąd jest udostępniany przez istniejące atrybuty climate oraz encję binary_sensor; osobna encja postępu monitorowania nie jest wymagana w uzgodnionym zakresie.
+- [x] Wewnętrzny limit restartów Mechanizmu B wynosi 1; parametr nie jest wystawiony w konfiguracji.
+- [x] Błąd jest czyszczony przy uruchomieniu/reload integracji oraz na początku akcji Boost. Zwykła zmiana temperatury lub trybu go nie kasuje.
+
+Nie ma obecnie otwartych decyzji projektowych blokujących dalsze prace. Pozostają testy na Home Assistant oraz ewentualne poprawki wynikające z ich rezultatów.
 
 ## Plan testów implementacji
 
@@ -337,3 +342,25 @@ Kasowanie błędu w tych sytuacjach jest bezwarunkowe i nie zależy od tego, czy
   - dla 5°C zakres **4–6°C** oznacza potwierdzenie.
 - Na aktualizację stanu po wysłaniu komendy czekamy maksymalnie **5 sekund**.
 - Tolerancja dotyczy wyłącznie oceny odczytanej wartości. Nie zmienia wartości komend wysyłanych do urządzenia.
+
+## Status implementacji na branchu
+
+**Kod został zaimplementowany; testy na rzeczywistym Home Assistant nie zostały jeszcze wykonane.**
+
+- [x] Mechanizm A: pierwsza komenda i maksymalnie 5 ponowień; odstęp między wysłaniami około 1 minuty.
+- [x] Mechanizm A: potwierdzenie wartości 30°C w zakresie 29–31°C oraz 5°C w zakresie 4–6°C.
+- [x] Mechanizm A: po niepowodzeniu błąd, blokada grzania i końcowa komenda 5°C bez weryfikacji.
+- [x] Mechanizm B: start dopiero po potwierdzeniu Mechanizmu A.
+- [x] Mechanizm B podczas grzania: pomiary 0, 10, 30, 60, 90 minut i dalej co 30 minut; trend liczony z dwóch pomiarów i rzeczywistego czasu.
+- [x] Mechanizm B po wyłączeniu: pomiary 0, 10 i 30 minut oraz odrębne kryteria zakończenia/błędu.
+- [x] Trend zaokrąglany do 5 miejsc po przecinku na potrzeby porównań.
+- [x] Sekwencja odzyskiwania: wartość przeciwna, 7 sekund oczekiwania, ponowny odczyt stanu regulatora, przywrócenie aktualnej wartości i pełna weryfikacja Mechanizmem A.
+- [x] Po odzyskaniu cały cykl B rozpoczyna się od nowa; limit wynosi 1 sekwencję.
+- [x] Dwie próby ponowienia odczytu temperatury co minutę; po ich wyczerpaniu błąd i blokada.
+- [x] Błąd blokuje udział termostatu w globalnym zapotrzebowaniu; bezpieczna komenda 5°C jest wysyłana przy każdym błędzie.
+- [x] Błąd jest kasowany przy starcie/reload integracji oraz przed oceną warunków w Boost; nie jest kasowany przez zwykłą zmianę temperatury ani trybu.
+- [x] Usunięto poprzednią diagnostykę trendu opartą na historii próbek i próbkowaniu co minutę.
+- [x] Watchdog nie wysyła równoległych korekt podczas aktywnej operacji A/B.
+- [ ] Testy automatyczne i testy na rzeczywistym Home Assistant.
+- [ ] Weryfikacja zachowania przy zmianie żądania, unload/reload i restarcie w trakcie oczekiwania.
+
