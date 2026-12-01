@@ -1,70 +1,20 @@
 # Do realizacji
 
-## Trend temperatury i wyłączanie grzania przy braku skutecznego ogrzewania
+## Monitoring Aqary i diagnostyka reakcji termicznej
 
-> **Status: implementacja uzupełniona.** Diagnostyka, obsługa warunków brzegowych i encja błędu są zaimplementowane; pozostaje sprawdzenie działania na rzeczywistej instalacji Home Assistant.
+> **Status:** poprawki bezpieczeństwa i współbieżności naniesione na branch `feature/aqara-monitoring-recovery`. Szczegółowa, aktualna specyfikacja i plan testów znajdują się w [docs/aqara-monitoring-recovery.md](docs/aqara-monitoring-recovery.md).
 
-### Cel
-
-Przenieść do integracji Simplify Climate mechanizm wykrywania nieskutecznego ogrzewania, wcześniej realizowany przez Node-RED. Integracja samodzielnie ocenia, czy pomieszczenie się ogrzewa, i w razie wykrycia problemu wyłącza grzanie.
-
-Trend temperatury jest wykorzystywany wyłącznie wewnętrznie. Nie jest udostępniany jako osobna encja ani atrybut.
-
-### Oczekiwane działanie
-
-1. **Rozpoczęcie grzania — zrobione**
-   - Przy rozpoczęciu grzania uruchamiana jest kontrola dla danej instancji termostatu.
-   - Zapamiętywana jest temperatura początkowa.
-   - Osobny timer po 10 minutach oblicza trend początkowy.
-
-2. **Monitorowanie temperatury — zrobione**
-   - Trend jest obliczany z próbek z ostatnich 10 minut.
-   - Zamiast Recordera i regresji liniowej zastosowano różnicę temperatury między pierwszą i ostatnią próbką podzieloną przez czas, w °C/min.
-   - Próbki są przechowywane w pamięci konkretnej instancji termostatu; dopisywane są przy zmianie temperatury oraz cyklicznie co minutę podczas diagnostyki.
-   - Trend nie jest wystawiany w Home Assistant.
-   - Brak wystarczających próbek nie kończy diagnostyki: kontrola jest ponawiana, a brakujący trend początkowy jest uzupełniany przy pierwszej dostępnej okazji.
-
-3. **Ocena po 30 minutach — zrobione**
-   - Pierwsza kontrola następuje po 30 minutach, kolejne co 30 minut, jeśli diagnostyka jest kontynuowana.
-   - Sprawdzane jest, czy termostat nadal zgłasza aktywne grzanie.
-   - Przy braku wzrostu oceniany jest trend: dodatni lub poprawiający się oznacza kontynuację obserwacji, a ujemny niepoprawiający się względem początkowego oznacza nieskuteczne ogrzewanie.
-   - Wzrost temperatury o co najmniej 0,1°C kończy kontrolę bez błędu.
-   - Płaski trend (0) zachowuje oryginalną logikę Node-RED: jeżeli nie spełnia żadnej z dwóch gałęzi decyzyjnych, bieżąca diagnostyka kończy się bez błędu i bez kolejnego timera. To zachowanie jest świadomie zachowane; nie jest traktowane jako brakująca obsługa.
-
-4. **Reakcja na nieskuteczne ogrzewanie — zrobione**
-   - Integracja ustawia wewnętrzny stan błędu i wyłącza grzanie danego termostatu.
-   - Błąd jest obecnie dostępny jako atrybuty encji climate (error, error_message).
-   - Błąd jest udostępniony również jako osobna encja binary_sensor z klasą problemu; atrybut error_message zawiera opis błędu.
-   - **Opcjonalnie poza integracją:** skonfigurować Node-RED do wysyłania powiadomienia na podstawie stanu błędu.
-
-5. **Kasowanie błędu — zrobione w podstawowym zakresie**
-   - Błąd jest kasowany po zmianie temperatury zadanej.
-   - Błąd jest kasowany po ponownym włączeniu trybu grzania termostatu.
-
-### Wymagania techniczne i uwagi
-
-- [x] Bez tokenu JWT i ręcznego REST API Home Assistant.
-- [x] Bez Recordera i NumPy w mechanizmie trendu w climate.py.
-- [x] Kontrola i stan błędu są niezależne dla każdej instancji termostatu.
-- [x] Trend nie jest wystawiany jako osobna encja ani atrybut.
-- [x] Obsłużyć brakujące próbki przez cykliczne próbkowanie i ponawianie kontroli.
-- [x] Ujednolicić próg wzrostu temperatury z wymaganiem „co najmniej 0,1°C”.
-- [x] Zachować oryginalne zachowanie płaskiego trendu z Node-RED.
-- [x] Udostępnić błąd jako binary_sensor.
-- [x] Przenieść diagnozowanie i wyłączanie grzania do integracji. Node-RED może jedynie odbierać stan błędu i wysyłać powiadomienia.
-
-**Restart Home Assistant:** próbki są przechowywane w pamięci instancji i nie są odtwarzane po restarcie. Trend musi zostać zebrany ponownie; do tego czasu diagnostyka ponawia kontrolę i nie traktuje braku historii jako trendu zerowego ani samodzielnej podstawy do zgłoszenia błędu. Stan zgłoszonego błędu jest przywracany z atrybutów encji climate i widoczny również w binary_sensor.
-
-### Parametry mechanizmu
-
-| Parametr | Wartość / sposób działania |
-|---|---|
-| Okno obliczania trendu | 10 minut |
-| Trend początkowy | osobny timer po 10 minutach |
-| Pierwsza kontrola skuteczności | 30 minut od rozpoczęcia grzania |
-| Kolejne kontrole | co 30 minut, gdy kontrola jest kontynuowana |
-| Zbieranie próbek | przy zmianie temperatury oraz co minutę podczas diagnostyki |
-| Minimalny wymagany wzrost | 0,1°C |
+- [x] Rozdzielenie niezgodnej wartości zadanej (A) od braku reakcji termicznej (B).
+- [x] A: pierwsza komenda i maksymalnie 5 ponowień, tolerancja ±1°C, timeout 5 s.
+- [x] A: ponawianie po błędach wywołania usługi; po wyczerpaniu prób błąd, blokada i końcowe 5°C bez weryfikacji.
+- [x] B: pomiary trendu w °C/30 min, rzeczywiste znaczniki czasu, pełna precyzja.
+- [x] B: jeden restart na cykl, ponowienie pełnej diagnostyki od początku.
+- [x] Dwie próby ponowienia niedostępnego odczytu temperatury.
+- [x] Serializacja komend Aqary i unieważnianie nieaktualnych operacji.
+- [x] Wyłączenie termostatu i otwarcie okna zamykają zawór także bez odczytu temperatury.
+- [x] Wspólny próg trendu 0,3°C/30 min pozostaje stałą wewnętrzną, bez pola konfiguracji.
+- [ ] Testy automatyczne z mockami Home Assistant/Aqary.
+- [ ] Testy na rzeczywistym Home Assistant oraz scenariusze restartu, reload i zmiany żądania.
 
 ## Rozdzielenie temperatury zadanej i temperatury według planu
 
