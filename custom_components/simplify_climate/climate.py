@@ -340,12 +340,10 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             restored_temperature = self._parse_sensor_state(last_state.attributes.get("temperature"))
             if restored_temperature is not None:
                 self._target_temperature = restored_temperature
-            if self._heating_check_enabled:
-                self._error = last_state.attributes.get("error", False) is True
-                self._error_message = last_state.attributes.get("error_message", "") or ""
-                self._heating_error_active = self._error
-                if self._heating_error_active:
-                    self._hvac_mode = "off"
+        # A latched error is intentionally cleared on HA startup and integration reload.
+        self._error = False
+        self._error_message = ""
+        self._heating_error_active = False
 
         # sensor temperatury
         if (self._external_temp_sensor is not None):
@@ -430,11 +428,14 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             self._last_external_climate_set_temperature = datetime.now()
 
     async def async_boost(self):
+        # Boost always acknowledges and clears a latched error first.
+        self._clear_heating_error()
         if self._hvac_action == "heating":
+            self.synchronize_ha()
             return
         if self._current_temperature is None or self._current_temperature > self._target_temperature:
+            self.validate_and_write_to_ha()
             return
-        self._clear_heating_error()
         self.heat_start()
         self.synchronize_ha()
 
