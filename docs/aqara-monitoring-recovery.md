@@ -60,7 +60,7 @@ Temperatura pomieszczenia reaguje z opóźnieniem. Nie wolno diagnozować awarii
 
 Dotychczasowa logika oceny trendu wymaga zastąpienia. Nowy mechanizm ma oceniać dynamikę wzrostu temperatury według kolejnych przedziałów czasowych od rozpoczęcia grzania.
 
-Wszystkie trendy są wyrażane w tej samej jednostce: °C/30 min. Trend dla danego przedziału jest obliczany na podstawie próbek temperatury z tego przedziału.
+Wszystkie trendy są wyrażane w tej samej jednostce: °C/30 min. Trend nie wymaga historii próbek ani regresji — oblicza się go z dwóch kolejnych pomiarów temperatury oraz rzeczywistego czasu, jaki upłynął między nimi. Po każdym pomiarze wykorzystywanym do obliczenia trendu zapamiętuje się temperaturę i rzeczywisty czas pomiaru jako punkt odniesienia dla następnego przedziału.
 
 | Czas od rozpoczęcia grzania | Analizowany przedział | Wymagany warunek |
 |---|---|---|
@@ -70,7 +70,7 @@ Wszystkie trendy są wyrażane w tej samej jednostce: °C/30 min. Trend dla dane
 | 90 min | Ostatnie 30 min (60–90) | Trend musi osiągnąć co najmniej 100% wartości oczekiwanej |
 | Każde kolejne 30 min | Ostatnie 30 min | Trend musi osiągnąć co najmniej 100% wartości oczekiwanej |
 
-W kontroli po 30 minutach porównujemy dwa różne przedziały: 10–30 min oraz 0–10 min. Od kontroli po 60 minutach zawsze analizujemy wyłącznie ostatnie 30 minut, a nie średni trend od początku grzania.
+W kontroli po 30 minutach porównujemy dwa różne przedziały: 10–30 min oraz 0–10 min. Ponieważ pomiar kontrolny następuje w 30. minucie, trend 10–30 jest liczony od temperatury zapamiętanej w 10. minucie, czyli za rzeczywisty czas około 20 minut. Od kontroli po 60 minutach zawsze analizujemy wyłącznie okres od poprzedniego pomiaru kontrolnego (zwykle 30 minut), a nie średni trend od początku grzania.
 
 ### Wspólna konfiguracja oczekiwanego trendu
 
@@ -82,7 +82,7 @@ W kontroli po 30 minutach porównujemy dwa różne przedziały: 10–30 min oraz
 
 Trend temperatury jest wskaźnikiem pośrednim. Nasłonecznienie również może powodować wzrost temperatury; na obecnym etapie akceptujemy to ograniczenie i nie próbujemy rozpoznawać źródła wzrostu.
 
-Brak wystarczających próbek lub niedostępność czujnika nie może być interpretowana jako trend zerowy ani jako niespełnienie progu. W takim przypadku kontrolę należy odroczyć i ponowić po zebraniu wystarczających danych.
+Niedostępność bieżącej temperatury nie może być interpretowana jako trend zerowy ani jako niespełnienie progu. W takim przypadku kontrolę należy odroczyć i ponowić po uzyskaniu aktualnego pomiaru. Do obliczenia trendu wystarczą dwa pomiary: temperatura z poprzedniego punktu kontrolnego i temperatura bieżąca, wraz z rzeczywistymi znacznikami czasu.
 
 Powyższe kryteria dotyczą rozpoczęcia i trwania grzania. Dla zakończenia grzania trzeba osobno zaprojektować wiarygodne kryteria. Bezwładność cieplna pomieszczenia oznacza, że temperatura może nie zacząć spadać przez dłuższy czas. Nie należy automatycznie przenosić kryteriów diagnostyki grzania na diagnostykę zatrzymania.
 
@@ -135,16 +135,11 @@ Szczegóły reprezentacji stanów w atrybutach climate/binary_sensor, kody błę
 - Integracja nadal nie steruje fizycznym piecem; korzysta z istniejącego zewnętrznego sygnału globalnego zapotrzebowania.
 - Node-RED nie powinien równolegle sterować tym samym termostatem ani realizować drugiej kopii diagnostyki.
 
-## Otwarte decyzje przed implementacją
+## Pozostałe kwestie do doprecyzowania przed lub w trakcie implementacji
 
-- [ ] Czas tolerancji po wysłaniu polecenia przed wykryciem niezgodności wartości.
-- [ ] Liczba ponowień i odstępy dla Mechanizmu A.
-- [ ] Dokładne kryteria braku reakcji termicznej przy rozpoczęciu grzania.
-- [ ] Osobne kryteria reakcji po zatrzymaniu grzania.
-- [ ] Liczba ponownych sekwencji odzyskiwania i odstępy między nimi.
-- [ ] Kiedy błąd blokuje dalsze grzanie, a kiedy regulator może kontynuować pracę.
+- [ ] Dokładny czas tolerancji po wysłaniu polecenia przed uznaniem, że Aqara nie przyjęła wartości (z zachowaniem limitu 5 prób co minutę i maksymalnie 10 minut).
 - [ ] Sposób prezentacji postępu i wyniku odzyskiwania w encjach diagnostycznych.
-- [ ] Przegląd obecnej diagnostyki ogrzewania, w tym wpływu słońca i płaskiego trendu.
+- [ ] Szczegóły techniczne obsługi niedostępności czujnika temperatury i odraczania kontroli.
 
 ## Plan testów implementacji
 
@@ -247,3 +242,35 @@ Uzgodniona zasada:
 - świadome kliknięcie użytkownika jest potwierdzeniem obsługi błędu. Po skasowaniu błędu termostat wraca do normalnego sterowania i ponownie może uczestniczyć w globalnym zapotrzebowaniu.
 
 Implementacja Boost musi więc wywołać czyszczenie błędu przed warunkami, które mogą zakończyć akcję bez uruchomienia grzania.
+
+
+### Uzupełnienie — rzeczywisty czas pomiarów, próby A i zachowanie po błędzie
+
+Te zasady są nadrzędne wobec wcześniejszych opisów opartych na próbkowaniu cyklicznym. Trend ma być liczony z dwóch pomiarów temperatury, a nie z tablicy próbek.
+
+#### Pomiar trendu z rzeczywistym czasem
+
+- W chwili 0 minut zapamiętać wyłącznie temperaturę i rzeczywisty znacznik czasu. Nie obliczać trendu.
+- W chwili 10 minut obliczyć trend od pomiaru początkowego: różnica temperatur podzielona przez rzeczywisty czas między tymi dwoma pomiarami. Wynik przeliczyć na °C/30 min. Następnie zapamiętać bieżącą temperaturę i rzeczywisty czas jako nowy punkt odniesienia.
+- W chwili 30 minut obliczyć trend od pomiaru z 10. minuty, a więc za rzeczywisty czas, który upłynął od tego pomiaru (nominalnie około 20 minut). Porównać go z trendem początkowym z okresu 0–10 min. Następnie zapamiętać nową temperaturę i rzeczywisty czas.
+- W chwili 60 minut i podczas wszystkich kolejnych kontroli postępować analogicznie: obliczać trend od poprzedniego pomiaru kontrolnego, używając rzeczywistego czasu między pomiarami, a następnie aktualizować punkt odniesienia.
+- Po wyłączeniu grzania obowiązuje ta sama metoda: pomiar początkowy w chwili 0, obliczenie i zapamiętanie trendu początkowego w chwili 10, a w chwili 30 obliczenie trendu od pomiaru z 10. minuty i porównanie obu trendów.
+- Do wzoru zawsze używać rzeczywistej różnicy znaczników czasu, a nie nominalnego czasu z harmonogramu. Dzięki temu opóźnienie lub kolejkowanie zadań nie zafałszuje szybkości zmian temperatury.
+- W przeliczeniu na wspólną jednostkę: trend = (temperatura bieżąca − temperatura poprzednia) × 30 min / rzeczywisty czas między pomiarami.
+- Do obliczenia wystarczą temperatura poprzednia, temperatura bieżąca oraz rzeczywiste czasy ich pomiaru. Nie jest wymagane cykliczne próbkowanie co minutę ani przechowywanie historii próbek.
+
+#### Mechanizm A — częstotliwość prób
+
+- Pierwsza komenda jest wysyłana zgodnie z bieżącym stanem regulatora.
+- W przypadku niezgodności wartości zadanej ponawiać tę samą oczekiwaną komendę co 1 minutę.
+- Łącznie wykonać maksymalnie 5 prób w oknie pierwszych 10 minut.
+- Jeśli po maksymalnie 5 próbach lub upływie 10 minut wartość nadal nie jest potwierdzona, ustawić błąd, zablokować zapotrzebowanie tego termostatu na grzanie i przerwać monitorowanie. Mechanizm B nie może się rozpocząć.
+
+#### Błąd i świadome przywrócenie działania
+
+- Błąd zgłoszony przez Mechanizm A lub B blokuje zapotrzebowanie danego termostatu na grzanie. Termostat z błędem nie może uczestniczyć w agregacji globalnego zapotrzebowania, aż do świadomej obsługi przez użytkownika.
+- Po wyczerpaniu limitu restartów Mechanizmu B zgłosić błąd i zablokować zapotrzebowanie na grzanie.
+- Błąd nie może być automatycznie kasowany przez zmianę temperatury, trybu, kolejne cykle diagnostyczne ani zwykłe zdarzenia pracy termostatu.
+- Akcja Boost zawsze najpierw kasuje błąd, niezależnie od tego, czy w danym momencie powinno rozpocząć się grzanie. Dopiero po skasowaniu błędu sprawdzane są warunki uruchomienia grzania. Brak warunków do startu nie może uniemożliwić skasowania błędu.
+- Kasowanie błędu i rozpoczęcie grzania są rozdzielone: po skasowaniu błąd znika, a normalny regulator sam decyduje, czy istnieje zapotrzebowanie na ciepło.
+- Przy uruchomieniu (boot) integracji błąd jest zawsze czyszczony, niezależnie od tego, czy aktualny stan i temperatura oznaczają, że grzanie powinno wystartować. Po wyczyszczeniu błędu normalna logika regulatora niezależnie ustala, czy uruchomić grzanie.
