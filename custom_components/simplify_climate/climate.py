@@ -465,9 +465,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         """Start Mechanism A; Mechanism B follows only after confirmation."""
         self._cancel_heating_check()
         self._aqara_expected = float(target)
-        if not self._heating_check_enabled:
-            self.external_climate_set_temperature(target)
-            return
         generation = self._aqara_generation
         self._monitor_mode = monitor_mode
         self._monitor_restart_count = 0
@@ -507,7 +504,11 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                     return
                 await self._async_send_aqara(target)
                 if await self._async_wait_aqara_report(target, generation):
-                    if generation == self._aqara_generation and monitor_mode:
+                    if (
+                        generation == self._aqara_generation
+                        and monitor_mode
+                        and self._heating_check_enabled
+                    ):
                         self._start_thermal_monitor(monitor_mode, generation)
                     return
                 if attempt < AQARA_COMMAND_ATTEMPTS - 1:
@@ -806,7 +807,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     async def check_climate(self, now):
         """Fallback watchdog; it never competes with an active A/B operation."""
-        if not self._heating_check_enabled or self._heating_error_active:
+        if self._heating_error_active:
             return
         if self._aqara_task is not None and not self._aqara_task.done():
             return
