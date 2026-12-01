@@ -734,7 +734,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         try:
             await self._async_send_aqara(5.0, failure_generation)
         except Exception:
-            _LOGGER.exception("Nie udało się wysłać bezpiecznej wartości 5°C po błędzie")
+            self._logger.exception("Nie udało się wysłać bezpiecznej wartości 5°C po błędzie")
         self.synchronize_ha()
 
     def heat_off(self):
