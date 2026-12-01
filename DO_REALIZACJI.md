@@ -18,6 +18,15 @@
 - [ ] Testy automatyczne z mockami Home Assistant/Aqary.
 - [ ] Testy na rzeczywistym Home Assistant oraz scenariusze restartu, reload i zmiany żądania.
 
+## Inicjalizacja wymaganych czujników po załadowaniu
+
+- [x] Przed rozpoczęciem sterowania wymagać poprawnego, liczbowego odczytu skonfigurowanego czujnika temperatury pomieszczenia.
+- [x] Wykonać pierwszą próbę natychmiast, a następnie maksymalnie 10 ponowień co 60 sekund.
+- [x] Do czasu zakończenia inicjalizacji nie uruchamiać sterowania zaworem, Mechanizmu A/B ani watchdogu.
+- [x] Po sukcesie uruchamiać listenery, opcjonalną konfigurację zewnętrznego pomiaru i normalną pracę.
+- [x] Po wyczerpaniu prób zgłaszać blokujący błąd; anulować oczekujące ponowienia przy unload.
+- [ ] Testy automatyczne i test po restarcie HA z opóźnionym uruchomieniem czujnika.
+
 ## Automatyczna obsługa zewnętrznego pomiaru temperatury zaworu
 
 - [x] Automatycznie wykrywać funkcję na podstawie encji powiązanych z tym samym urządzeniem co skonfigurowany zawór: `select` z opcjami `internal`/`external` oraz `number` `external_temperature_input`.
