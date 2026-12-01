@@ -26,7 +26,19 @@ import asyncio
 
 from homeassistant.helpers import entity_registry as er
 
-from .const import DEFAULT_HEATING_CHECK_ENABLED, DEFAULT_INITIAL_TEMPERATURE, DOMAIN
+from .const import (
+    AQARA_COMMAND_ATTEMPTS,
+    AQARA_COMMAND_INTERVAL_SECONDS,
+    AQARA_MAX_RECOVERY_RESTARTS,
+    AQARA_RECOVERY_PULSE_SECONDS,
+    AQARA_STATE_TIMEOUT_SECONDS,
+    AQARA_TARGET_TOLERANCE,
+    DEFAULT_EXPECTED_TREND,
+    DEFAULT_HEATING_CHECK_ENABLED,
+    DEFAULT_INITIAL_TEMPERATURE,
+    DOMAIN,
+    TEMPERATURE_READ_RETRIES,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -362,7 +374,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self.validate_and_write_to_ha()
 
         self._unsub_check_climate = event.async_track_time_interval(
-            self.hass, self.check_climate, timedelta(seconds=5)
+            self.hass, self.check_climate, timedelta(seconds=AQARA_STATE_TIMEOUT_SECONDS)
         )
 
     def external_climate_set_temperature(self, new_temp):
@@ -474,7 +486,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if state is None or state.state != "heat":
             return False
         actual = self._parse_sensor_state(state.attributes.get("temperature"))
-        return actual is not None and abs(actual - target) <= 1.0
+        return actual is not None and abs(actual - target) <= AQARA_TARGET_TOLERANCE
 
     async def _async_wait_aqara_report(self, target: float, generation: int) -> bool:
         deadline = dt_util.utcnow() + timedelta(seconds=5)
@@ -490,7 +502,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                                   monitor_mode: str | None):
         """Mechanism A: first send plus five retries, one minute apart."""
         try:
-            for attempt in range(6):
+            for attempt in range(AQARA_COMMAND_ATTEMPTS):
                 if generation != self._aqara_generation or self._heating_error_active:
                     return
                 await self._async_send_aqara(target)
@@ -498,8 +510,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                     if generation == self._aqara_generation and monitor_mode:
                         self._start_thermal_monitor(monitor_mode, generation)
                     return
-                if attempt < 5:
-                    await asyncio.sleep(55)
+                if attempt < AQARA_COMMAND_ATTEMPTS - 1:
+                    await asyncio.sleep(AQARA_COMMAND_INTERVAL_SECONDS - AQARA_STATE_TIMEOUT_SECONDS)
             if generation == self._aqara_generation:
                 await self._async_fail_monitor("Aqara nie przyjęła oczekiwanej wartości zadanej")
         except asyncio.CancelledError:
@@ -536,11 +548,11 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if value is not None:
             self._monitor_read_retries = 0
             return float(value)
-        if self._monitor_read_retries < 2:
+        if self._monitor_read_retries < TEMPERATURE_READ_RETRIES:
             self._monitor_read_retries += 1
             self._schedule_monitor_check(60, retry_method, generation)
             return None
-        await self._async_fail_monitor("Brak odczytu temperatury po dwóch ponowieniach")
+        await self._async_fail_monitor(f"Brak odczytu temperatury po {TEMPERATURE_READ_RETRIES} ponowieniach")
         return None
 
     async def _async_monitor_zero(self, generation: int):
@@ -585,14 +597,14 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._monitor_previous_temperature = value
         self._monitor_previous_time = dt_util.utcnow()
         if self._monitor_mode == "cooling":
-            if trend > 0.3:
+            if trend > DEFAULT_EXPECTED_TREND:
                 await self._async_fail_monitor("Temperatura nie spada po wyłączeniu grzania")
             elif trend < initial:
                 self._finish_thermal_monitor()
             else:
                 await self._recover_aqara(generation, no_error_after_limit=True)
             return
-        if trend > initial and trend >= 0.3:
+        if trend > initial and trend >= DEFAULT_EXPECTED_TREND:
             self._finish_thermal_monitor()
             return
         self._monitor_stage = "sixty"
@@ -610,7 +622,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._monitor_previous_temperature = value
         self._monitor_previous_time = dt_util.utcnow()
         elapsed = (dt_util.utcnow() - self._monitor_started_at).total_seconds() / 60
-        threshold = 0.15 if elapsed < 75 else 0.3
+        threshold = DEFAULT_EXPECTED_TREND * (0.5 if elapsed < 75 else 1.0)
         if trend < threshold:
             await self._recover_aqara(generation)
             return
@@ -631,7 +643,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     async def _recover_aqara(self, generation: int, no_error_after_limit: bool = False):
         if generation != self._aqara_generation or self._heating_error_active:
             return
-        if self._monitor_restart_count >= 1:
+        if self._monitor_restart_count >= AQARA_MAX_RECOVERY_RESTARTS:
             if no_error_after_limit:
                 self._finish_thermal_monitor()
             else:
@@ -641,7 +653,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         try:
             opposite = 5.0 if self._aqara_expected == 30.0 else 30.0
             await self._async_send_aqara(opposite)
-            await asyncio.sleep(7)
+            await asyncio.sleep(AQARA_RECOVERY_PULSE_SECONDS)
             if generation != self._aqara_generation or self._heating_error_active:
                 return
             target = 30.0 if self._hvac_action == "heating" and self._hvac_mode == "heat" else 5.0
