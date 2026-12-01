@@ -159,3 +159,91 @@ Szczegóły reprezentacji stanów w atrybutach climate/binary_sensor, kody błę
 9. Unload/reload lub restart podczas oczekiwania — brak późnego, nieaktualnego polecenia.
 10. Niedostępny czujnik lub brak próbek — brak fałszywej diagnozy.
 11. Powolny wzrost temperatury i wzrost od słońca — trend nie jest automatycznie uznawany za dowód skutecznego grzania.
+
+
+---
+
+## Uzgodnienia uzupełniające — kolejność A/B, restart diagnostyki i obsługa błędu
+
+Poniższe ustalenia uzupełniają i w razie sprzeczności zastępują wcześniejsze, ogólne lub otwarte założenia w tym dokumencie.
+
+### Kolejność Mechanizmu A i B
+
+Mechanizmy A i B nie mogą działać jednocześnie ani konkurować. Po każdej zmianie oczekiwanej wartości Aqary najpierw działa Mechanizm A:
+
+- Weryfikacja wartości zadanej odbywa się w pierwszych 10 minutach od wysłania polecenia.
+- W tym oknie można wykonać maksymalnie 5 prób.
+- Przy niezgodnej wartości ponawiana jest ta sama, właściwa komenda (30°C dla żądania grzania albo 5°C dla braku żądania). Nie wykonuje się sekwencji przeciwnej wartości.
+- Po potwierdzeniu właściwej wartości Mechanizm A kończy działanie i dopiero wtedy rozpoczyna się Mechanizm B.
+- Jeśli po maksymalnie 5 próbach lub upływie 10 minut wartość nie zostanie potwierdzona, zgłaszany jest błąd i cały proces monitorowania zostaje przerwany. Mechanizm B nie startuje.
+- Dokładne odstępy między próbami pozostają do ustalenia w implementacji.
+
+### Mechanizm B podczas grzania — restart pełnej sekwencji
+
+Obowiązują uzgodnione kontrole trendu:
+- po 10 min: trend początkowy z przedziału 0–10 min;
+- po 30 min: trend z 10–30 min musi być większy niż trend początkowy;
+- po 60 min: trend z ostatnich 30 min musi wynosić co najmniej 50% wartości oczekiwanej;
+- po 90 min i dalej co 30 min: trend z ostatnich 30 min musi wynosić co najmniej 100% wartości oczekiwanej.
+
+Jeśli Mechanizm B wykryje brak wymaganej reakcji termicznej, mimo że Mechanizm A potwierdził poprawną wartość Aqary, wykonywany jest reset opisany w dalszej części dokumentu. Po przywróceniu i potwierdzeniu oczekiwanej wartości cała diagnostyka grzania zaczyna się od początku: nowe okno 0–10 min, następnie kontrole 10–30, 30–60, 60–90 i kolejne. Nie wolno kontynuować starych okien ani używać trendów sprzed resetu.
+
+Liczba restartów jest ograniczona wewnętrznym parametrem integracji, domyślnie 1. Parametr nie jest obecnie wystawiany w konfiguracji użytkownika; implementacja powinna umożliwiać łatwą zmianę wartości w przyszłości. Po wyczerpaniu limitu restartów i ponownym niespełnieniu kryterium zgłaszany jest błąd.
+
+### Mechanizm B po wyłączeniu grzania
+
+Diagnostyka po zatrzymaniu grzania obejmuje wyłącznie dwie kontrole:
+
+| Czas od wyłączenia grzania | Analizowany przedział | Wymagany warunek |
+|---|---|---|
+| 10 min | 0–10 min | Obliczenie i zapamiętanie trendu początkowego; bez oceny skuteczności |
+| 30 min | 10–30 min | Trend musi być mniejszy niż trend z okresu 0–10 min |
+
+Jeżeli po 30 minutach trend z przedziału 10–30 min nie jest mniejszy od trendu początkowego, wykonywany jest reset Aqary. Po przywróceniu i potwierdzeniu oczekiwanej wartości cała sekwencja po wyłączeniu zaczyna się od początku: nowe okno 0–10 min i ponowna kontrola 10–30 min. Nie wolno kontynuować poprzednich okien pomiarowych.
+
+Liczba restartów jest taka sama jak dla diagnostyki grzania i korzysta z tego samego wewnętrznego parametru (domyślnie 1, bez pola w konfiguracji użytkownika).
+
+Dodatkowa reguła określa, kiedy po wyłączeniu grzania zgłosić błąd:
+- jeśli trend po wyłączeniu przekracza wartość oczekiwanego trendu dla grzania (domyślnie 0,3°C/30 min), zgłosić błąd;
+- jeśli trend jest równy lub niższy od tej wartości, nie zgłaszać błędu, nawet jeśli nie spełnia warunku spadku względem trendu początkowego.
+
+Także po wyczerpaniu limitu restartów, jeśli trend nie spadł względem pierwszego okna, ale nie przekracza progu oczekiwanego trendu grzania, diagnostyka kończy się bez błędu. Ma to ograniczać fałszywe alarmy związane np. z nasłonecznieniem lub krótkim, około minutowym załączeniem ogrzewania.
+
+### Sekwencja resetująca Aqary
+
+Reset jest używany wyłącznie wtedy, gdy Mechanizm A potwierdził prawidłową wartość zadaną, ale Mechanizm B wykrył brak oczekiwanej reakcji termicznej:
+
+1. Odczytać aktualny stan regulatora i ustalić aktualną wartość oczekiwaną.
+2. Wysłać wartość przeciwną (dla oczekiwanego 30°C — 5°C; dla oczekiwanego 5°C — 30°C).
+3. Odczekać 5–10 sekund.
+4. Ponownie odczytać aktualny stan regulatora.
+5. Przywrócić wartość wynikającą z aktualnego stanu regulatora, nie zaś bezwarunkowo wartość zapamiętaną przed resetem.
+6. Potwierdzić przyjęcie przywróconej wartości przez Mechanizm A.
+7. Dopiero po potwierdzeniu rozpocząć od początku odpowiedni wariant Mechanizmu B.
+
+Jeśli w trakcie resetu zmieni się żądanie grzania, należy przywrócić nową, aktualnie oczekiwaną wartość. Nie wolno wysłać nieaktualnego polecenia.
+
+### Błąd blokuje udział termostatu w globalnym zapotrzebowaniu
+
+Zgłoszenie błędu jest blokadą działania termostatu, a nie tylko informacją diagnostyczną:
+
+- termostat z aktywnym błędem nie może zgłaszać zapotrzebowania na ciepło;
+- agregacja globalnego zapotrzebowania na ciepło musi pomijać taki termostat;
+- do czasu obsługi błędu przez użytkownika termostat nie może ponownie załączyć pieca;
+- błąd pozostaje aktywny i nie może być samoczynnie kasowany przez zwykłą zmianę temperatury, trybu lub kolejne uruchomienie diagnostyki;
+- blokada dotyczy wyłącznie termostatu z błędem — pozostałe pomieszczenia nadal mogą zgłaszać zapotrzebowanie.
+
+W praktyce stan błędu musi być uwzględniony w stanie/trybie termostatu tak, aby istniejący mechanizm agregacji globalnego zapotrzebowania nie traktował go jako aktywnego żądania grzania.
+
+### Kasowanie błędu przez użytkownika — akcja Boost
+
+Obecny dashboard ogrzewania sygnalizuje błąd na drugiej ikonie karty termostatu (alert na czerwonym tle). Kliknięcie tej ikony wywołuje skrypt Boost integracji.
+
+Uzgodniona zasada:
+- wywołanie Boost zawsze najpierw kasuje aktywny błąd, niezależnie od tego, czy w danym momencie grzanie powinno wystartować;
+- dopiero po skasowaniu błędu Boost ocenia warunki rozpoczęcia grzania;
+- jeśli termostat już grzeje, temperatura bieżąca jest niedostępna albo temperatura bieżąca jest wyższa od zadanej, Boost może nie uruchomić grzania, ale błąd i tak musi zostać skasowany;
+- kasowanie błędu i decyzja o rozpoczęciu grzania są dwiema odrębnymi czynnościami;
+- świadome kliknięcie użytkownika jest potwierdzeniem obsługi błędu. Po skasowaniu błędu termostat wraca do normalnego sterowania i ponownie może uczestniczyć w globalnym zapotrzebowaniu.
+
+Implementacja Boost musi więc wywołać czyszczenie błędu przed warunkami, które mogą zakończyć akcję bez uruchomienia grzania.
