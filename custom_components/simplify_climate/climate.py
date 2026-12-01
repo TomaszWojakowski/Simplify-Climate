@@ -710,6 +710,32 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             task.cancel()
         self.synchronize_ha()
 
+    def heat_off(self):
+        was_heating = self._hvac_action == "heating"
+        self._hvac_action = "off"
+        self._heating_started = None
+        self._valve_open = False
+        if not self._heating_error_active and (was_heating or self._aqara_expected != 5.0):
+            self._start_aqara_operation(5.0, "cooling" if was_heating else None)
+
+    def heat_stop(self):
+        was_heating = self._hvac_action == "heating"
+        self._hvac_action = "idle"
+        self._heating_started = None
+        self._valve_open = False
+        if not self._heating_error_active and (was_heating or self._aqara_expected != 5.0):
+            self._start_aqara_operation(5.0, "cooling" if was_heating else None)
+
+    def heat_start(self):
+        if self._heating_error_active:
+            return
+        if self._hvac_action == "heating" and self._aqara_expected == 30.0:
+            return
+        self._hvac_action = "heating"
+        self._heating_started = dt_util.utcnow()
+        self._valve_open = True
+        self._start_aqara_operation(30.0, "heating")
+
     def _main_heating(self):
         """Return the configured global heating-demand state."""
         if self._global_heating_entity is None:
@@ -733,8 +759,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
             # brak danych current_temperature -> nic nie robimy (idle)
             if self._current_temperature is None:
-                self._cancel_heating_check()
-                self._hvac_action = "idle"
+                # The active monitor owns bounded retries for missing readings.
+                if self._monitor_mode is None:
+                    self._hvac_action = "idle"
                 return
 
             # jeśli tryb jest wyłączony, nie grzej
@@ -818,16 +845,16 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         return (samples[-1][1] - samples[0][1]) / elapsed_minutes
 
     async def check_climate(self, now):
-        climate_state = self.hass.states.get(self._external_climate)
-        if climate_state is None:
+        """Fallback watchdog; it never competes with an active A/B operation."""
+        if not self._heating_check_enabled or self._heating_error_active:
             return
-        if climate_state.state not in ["heat"]:
+        if self._aqara_task is not None and not self._aqara_task.done():
             return
-        temp = float(climate_state.attributes.get("temperature"))
-        if (self._hvac_action == "heating" and temp < 29):
-            self.external_climate_set_temperature(30)
-        elif (self._hvac_action != "heating" and not self._valve_open and temp > 6):
-            self.external_climate_set_temperature(5)
+        if self._monitor_mode is not None:
+            return
+        expected = 30.0 if self._hvac_action == "heating" else 5.0
+        if not self._aqara_matches(expected):
+            self._start_aqara_operation(expected, "heating" if expected == 30.0 else None)
 
     async def _handle_external_temp_sensor_event(self, event):
         await self._external_temp_sensor_changed(
