@@ -119,6 +119,8 @@ Domyślny poziom to `INFO`. Poziom dotyczy konkretnego wpisu integracji, więc z
 - [x] Dwie próby ponowienia odczytu temperatury.
 - [x] Serializacja wysyłania komend, generacje operacji i sprzątanie zadań przy unload.
 - [x] Wyłączenie/otwarte okno obsługiwane także przy niedostępnej temperaturze.
+- [x] Konfigurowalny poziom logowania per wpis integracji: ERROR, WARNING, INFO, DEBUG (domyślnie INFO).
+- [x] Logi komend Aqary, prób A, pomiarów/trendów B, odzyskiwania, błędów i cyklu życia encji.
 - [ ] Testy automatyczne z mockami Home Assistant i Aqary.
 - [ ] Testy integracyjne na rzeczywistym Home Assistant, w tym restart/reload i zmiana żądania podczas operacji.
 
