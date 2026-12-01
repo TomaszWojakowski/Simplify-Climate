@@ -141,6 +141,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._aqara_expected = None
         self._aqara_generation = 0
         self._aqara_task = None
+        self._aqara_tasks = set()
+        self._aqara_command_lock = asyncio.Lock()
         self._monitor_timer_unsub = None
         self._monitor_mode = None
         self._monitor_stage = None
@@ -315,6 +317,12 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             finally:
                 self._unsub_external_window_sensor = None
         self._cancel_heating_check()
+        pending_tasks = list(self._aqara_tasks)
+        for task in pending_tasks:
+            task.cancel()
+        if pending_tasks:
+            await asyncio.gather(*pending_tasks, return_exceptions=True)
+        self._aqara_tasks.clear()
         if callable(self._unsub_global_heating):
             self._unsub_global_heating()
             self._unsub_global_heating = None
@@ -397,10 +405,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 unsub()
             setattr(self, attr, None)
         self._aqara_generation += 1
-        task = self._aqara_task
+        # Invalidate old work but do not cancel a service call already in flight.
+        # The command lock lets it finish before a newer command is dispatched.
         self._aqara_task = None
-        if task is not None and not task.done():
-            task.cancel()
         self._monitor_mode = None
         self._monitor_stage = None
         self._monitor_previous_temperature = None
@@ -424,15 +431,23 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         generation = self._aqara_generation
         self._monitor_mode = monitor_mode
         self._monitor_restart_count = 0
-        self._aqara_task = self.hass.async_create_task(
+        task = self.hass.async_create_task(
             self._async_verify_aqara(target, generation, monitor_mode)
         )
+        self._aqara_task = task
+        self._aqara_tasks.add(task)
+        task.add_done_callback(self._aqara_tasks.discard)
 
-    async def _async_send_aqara(self, target: float):
-        await self.hass.services.async_call(
-            "climate", "set_temperature",
-            {"entity_id": self._external_climate, "temperature": float(target)},
-        )
+    async def _async_send_aqara(self, target: float, generation: int | None = None):
+        """Serialize commands and discard operations invalidated while waiting."""
+        async with self._aqara_command_lock:
+            if generation is not None and generation != self._aqara_generation:
+                return False
+            await self.hass.services.async_call(
+                "climate", "set_temperature",
+                {"entity_id": self._external_climate, "temperature": float(target)},
+            )
+        return True
 
     def _aqara_matches(self, target: float) -> bool:
         state = self.hass.states.get(self._external_climate)
@@ -442,7 +457,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         return actual is not None and abs(actual - target) <= AQARA_TARGET_TOLERANCE
 
     async def _async_wait_aqara_report(self, target: float, generation: int) -> bool:
-        deadline = dt_util.utcnow() + timedelta(seconds=5)
+        deadline = dt_util.utcnow() + timedelta(seconds=AQARA_STATE_TIMEOUT_SECONDS)
         while dt_util.utcnow() < deadline:
             if generation != self._aqara_generation:
                 return False
@@ -454,29 +469,56 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     async def _async_verify_aqara(self, target: float, generation: int,
                                   monitor_mode: str | None):
         """Mechanism A: first send plus five retries, one minute apart."""
+        last_send_error = None
         try:
             for attempt in range(AQARA_COMMAND_ATTEMPTS):
                 if generation != self._aqara_generation or self._heating_error_active:
                     return
-                await self._async_send_aqara(target)
-                if await self._async_wait_aqara_report(target, generation):
-                    if (
-                        generation == self._aqara_generation
-                        and monitor_mode
-                        and self._heating_check_enabled
-                    ):
-                        self._start_thermal_monitor(monitor_mode, generation)
-                    elif generation == self._aqara_generation:
-                        self._monitor_mode = None
-                    return
+                try:
+                    sent = await self._async_send_aqara(target, generation)
+                    if not sent:
+                        return
+                    last_send_error = None
+                except asyncio.CancelledError:
+                    raise
+                except Exception as err:
+                    last_send_error = err
+                    _LOGGER.warning(
+                        "Nie udało się wysłać komendy Aqara (%s/%s) dla %s: %s",
+                        attempt + 1,
+                        AQARA_COMMAND_ATTEMPTS,
+                        self.entity_id,
+                        err,
+                    )
+                else:
+                    if await self._async_wait_aqara_report(target, generation):
+                        if (
+                            generation == self._aqara_generation
+                            and monitor_mode
+                            and self._heating_check_enabled
+                        ):
+                            self._start_thermal_monitor(monitor_mode, generation)
+                        elif generation == self._aqara_generation:
+                            self._monitor_mode = None
+                        return
                 if attempt < AQARA_COMMAND_ATTEMPTS - 1:
-                    await asyncio.sleep(AQARA_COMMAND_INTERVAL_SECONDS - AQARA_STATE_TIMEOUT_SECONDS)
+                    # Keep retry starts approximately one minute apart.
+                    await asyncio.sleep(
+                        AQARA_COMMAND_INTERVAL_SECONDS
+                        if last_send_error is not None
+                        else AQARA_COMMAND_INTERVAL_SECONDS - AQARA_STATE_TIMEOUT_SECONDS
+                    )
             if generation == self._aqara_generation:
-                await self._async_fail_monitor("Aqara nie przyjęła oczekiwanej wartości zadanej")
+                message = (
+                    "Błąd komunikacji z termostatem Aqara"
+                    if last_send_error is not None
+                    else "Aqara nie przyjęła oczekiwanej wartości zadanej"
+                )
+                await self._async_fail_monitor(message)
         except asyncio.CancelledError:
             raise
         except Exception:
-            _LOGGER.exception("Błąd komunikacji z Aqarą dla %s", self.entity_id)
+            _LOGGER.exception("Błąd monitorowania Aqary dla %s", self.entity_id)
             if generation == self._aqara_generation:
                 await self._async_fail_monitor("Błąd komunikacji z termostatem Aqara")
 
@@ -612,7 +654,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._monitor_restart_count += 1
         try:
             opposite = 5.0 if self._aqara_expected == 30.0 else 30.0
-            await self._async_send_aqara(opposite)
+            sent = await self._async_send_aqara(opposite, generation)
+            if not sent:
+                return
             await asyncio.sleep(AQARA_RECOVERY_PULSE_SECONDS)
             if generation != self._aqara_generation or self._heating_error_active:
                 return
@@ -697,20 +741,23 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     def validate_and_write_to_ha(self):
         try:
 
-            # brak danych current_temperature -> nic nie robimy (idle)
-            if self._current_temperature is None:
-                # The active monitor owns bounded retries for missing readings.
-                if self._monitor_mode is None:
-                    self._hvac_action = "idle"
-                return
-
-            # jeśli tryb jest wyłączony, nie grzej
+            # Explicit stop conditions must be processed even if the room
+            # temperature sensor is unavailable.
             if self._hvac_mode != "heat":
                 self.heat_off()
                 return
 
             if self._heating_error_active:
-                self.heat_off()
+                return
+
+            # Otwarte okno zawsze zamyka zawór, także przy braku temperatury.
+            if self._window_open:
+                self.heat_stop()
+                return
+
+            # Bez temperatury nie podejmujemy nowej decyzji termicznej.
+            # Aktywny monitoring ma własne, ograniczone ponowienia odczytu.
+            if self._current_temperature is None:
                 return
 
             # za ciepło, zamykamy zawór
@@ -720,11 +767,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 if mf is None or mf:
                     self.heat_stop()
                     return
-
-            # otwarte okno
-            if (self._window_open):
-                self.heat_stop()
-                return
 
             # rozpoczynamy grzenia
             if (self._hvac_action in ["idle", "off"]):
