@@ -502,20 +502,12 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                     await asyncio.sleep(55)
             if generation == self._aqara_generation:
                 await self._async_fail_monitor("Aqara nie przyjęła oczekiwanej wartości zadanej")
-                try:
-                    await self._async_send_aqara(5.0)
-                except Exception:
-                    _LOGGER.exception("Nie udało się wysłać bezpiecznej wartości 5°C do Aqary")
         except asyncio.CancelledError:
             raise
         except Exception:
             _LOGGER.exception("Błąd komunikacji z Aqarą dla %s", self.entity_id)
             if generation == self._aqara_generation:
                 await self._async_fail_monitor("Błąd komunikacji z termostatem Aqara")
-                try:
-                    await self._async_send_aqara(5.0)
-                except Exception:
-                    _LOGGER.exception("Nie udało się wysłać bezpiecznej wartości 5°C do Aqary")
 
     def _start_thermal_monitor(self, mode: str, generation: int):
         if generation != self._aqara_generation or self._heating_error_active:
@@ -672,12 +664,18 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._hvac_action = "off"
         self._valve_open = False
         self._heating_started = None
+        self._aqara_expected = 5.0
         self._finish_thermal_monitor()
         self._aqara_generation += 1
         task = self._aqara_task
         self._aqara_task = None
         if task is not None and task is not asyncio.current_task() and not task.done():
             task.cancel()
+        # A latched failure must leave the physical valve in the safe closed state.
+        try:
+            await self._async_send_aqara(5.0)
+        except Exception:
+            _LOGGER.exception("Nie udało się wysłać bezpiecznej wartości 5°C po błędzie")
         self.synchronize_ha()
 
     def heat_off(self):
