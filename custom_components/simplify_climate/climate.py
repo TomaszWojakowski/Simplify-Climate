@@ -36,6 +36,8 @@ from .const import (
     DEFAULT_EXPECTED_TREND,
     DEFAULT_HEATING_CHECK_ENABLED,
     DEFAULT_INITIAL_TEMPERATURE,
+    DEFAULT_LOG_LEVEL,
+    LOG_LEVELS,
     DOMAIN,
     TEMPERATURE_READ_RETRIES,
 )
@@ -54,6 +56,10 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     )
     initial_temperature = data.get("initial_temperature", DEFAULT_INITIAL_TEMPERATURE)
     heating_check_enabled = config_entry.options.get("heating_check_enabled", DEFAULT_HEATING_CHECK_ENABLED)
+    log_level = config_entry.options.get("log_level", DEFAULT_LOG_LEVEL)
+    entry_logger = logging.getLogger(f"{__name__}.{config_entry.entry_id}")
+    entry_logger.setLevel(LOG_LEVELS.get(log_level, LOG_LEVELS[DEFAULT_LOG_LEVEL]))
+    entry_logger.info("Uruchamianie wpisu Simplify Climate; poziom logowania: %s", log_level)
 
     # Tworzymy encję z parametrami
     climate = SimplifyClimate(
@@ -64,6 +70,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         global_heating_entity=global_heating_entity,
         initial_temperature=initial_temperature,
         heating_check_enabled=heating_check_enabled,
+        logger=entry_logger,
     )
     planned_climate = PlannedTemperatureClimate(climate, name)
 
@@ -111,7 +118,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         global_heating_entity: str | None = None,
         initial_temperature: float = DEFAULT_INITIAL_TEMPERATURE,
         heating_check_enabled: bool = DEFAULT_HEATING_CHECK_ENABLED,
+        logger=None,
     ):
+        self._logger = logger or _LOGGER
         self._name = f"{name} Temperatura zadana"
         # Zachowujemy dotychczasowy unique_id, aby nie zmienić entity_id
         # istniejącej encji przy aktualizacji integracji.
@@ -297,7 +306,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             value = float(raw_state)
             return value
         except (ValueError, TypeError):
-            _LOGGER.debug("Nie można sparsować stanu sensora '%s' jako float", raw_state)
+            self._logger.debug("Nie można sparsować stanu sensora '%s' jako float", raw_state)
             return None
 
     async def async_will_remove_from_hass(self):
@@ -306,7 +315,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             try:
                 self._unsub_external_temp_sensor()
             except Exception as err:
-                _LOGGER.exception("Błąd przy odsubskrybowaniu listenera czujnika temperature=y: %s", err)
+                self._logger.exception("Błąd przy odsubskrybowaniu listenera czujnika temperature=y: %s", err)
             finally:
                 self._unsub_external_temp_sensor = None
         if callable(self._unsub_external_window_sensor):
@@ -344,6 +353,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._error = False
         self._error_message = ""
         self._heating_error_active = False
+        self._logger.info("Encja %s uruchomiona; wyczyszczono zapamiętany błąd", self.entity_id)
 
         # sensor temperatury
         if (self._external_temp_sensor is not None):
@@ -442,11 +452,16 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         """Serialize commands and discard operations invalidated while waiting."""
         async with self._aqara_command_lock:
             if generation is not None and generation != self._aqara_generation:
+                self._logger.debug("Pominięto nieaktualną komendę Aqara %.1f°C (generacja %s, bieżąca %s)", target, generation, self._aqara_generation)
                 return False
+            self._logger.info("Wysyłanie komendy Aqara %.1f°C do %s (generacja %s)", target, self._external_climate, generation)
             await self.hass.services.async_call(
                 "climate", "set_temperature",
                 {"entity_id": self._external_climate, "temperature": float(target)},
             )
+            state = self.hass.states.get(self._external_climate)
+            actual = state.attributes.get("temperature") if state else None
+            self._logger.debug("Usługa Aqara zakończona dla %s; stan=%s, temperatura=%s", self._external_climate, state.state if state else None, actual)
         return True
 
     def _aqara_matches(self, target: float) -> bool:
@@ -472,6 +487,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         last_send_error = None
         try:
             for attempt in range(AQARA_COMMAND_ATTEMPTS):
+                self._logger.debug("Mechanizm A: próba %s/%s, cel %.1f°C, tryb monitoringu=%s", attempt + 1, AQARA_COMMAND_ATTEMPTS, target, monitor_mode)
                 if generation != self._aqara_generation or self._heating_error_active:
                     return
                 try:
@@ -483,7 +499,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                     raise
                 except Exception as err:
                     last_send_error = err
-                    _LOGGER.warning(
+                    self._logger.warning(
                         "Nie udało się wysłać komendy Aqara (%s/%s) dla %s: %s",
                         attempt + 1,
                         AQARA_COMMAND_ATTEMPTS,
@@ -491,7 +507,12 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                         err,
                     )
                 else:
-                    if await self._async_wait_aqara_report(target, generation):
+                    confirmed = await self._async_wait_aqara_report(target, generation)
+                    state = self.hass.states.get(self._external_climate)
+                    actual = state.attributes.get("temperature") if state else None
+                    self._logger.debug("Mechanizm A: wynik próby %s/%s: potwierdzenie=%s, odczyt=%s°C, oczekiwano=%.1f°C", attempt + 1, AQARA_COMMAND_ATTEMPTS, confirmed, actual, target)
+                    if confirmed:
+                        self._logger.info("Mechanizm A: potwierdzono %.1f°C dla %s", target, self.entity_id)
                         if (
                             generation == self._aqara_generation
                             and monitor_mode
@@ -527,6 +548,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     def _start_thermal_monitor(self, mode: str, generation: int):
         if generation != self._aqara_generation or self._heating_error_active:
             return
+        self._logger.info("Mechanizm B: start diagnostyki (%s) dla %s", mode, self.entity_id)
         self._monitor_mode = mode
         self._monitor_stage = "zero"
         self._monitor_previous_temperature = None
@@ -553,6 +575,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return float(value)
         if self._monitor_read_retries < TEMPERATURE_READ_RETRIES:
             self._monitor_read_retries += 1
+            self._logger.warning("Mechanizm B: brak temperatury dla %s; ponowienie %s/%s za 60 s", self.entity_id, self._monitor_read_retries, TEMPERATURE_READ_RETRIES)
             self._schedule_monitor_check(60, retry_method, generation)
             return None
         await self._async_fail_monitor(f"Brak odczytu temperatury po {TEMPERATURE_READ_RETRIES} ponowieniach")
@@ -565,6 +588,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return
         self._monitor_previous_temperature = value
         self._monitor_previous_time = dt_util.utcnow()
+        self._logger.debug("Mechanizm B: punkt 0 min, temperatura=%.5f°C, czas=%s", value, self._monitor_previous_time.isoformat())
         self._monitor_stage = "ten"
         self._schedule_monitor_check(600, self._async_monitor_ten, generation)
 
@@ -583,6 +607,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if value is None:
             return
         self._monitor_initial_trend = self._monitor_trend(value)
+        self._logger.debug("Mechanizm B: punkt 10 min, temperatura=%.5f°C, trend początkowy=%s°C/30 min", value, self._monitor_initial_trend)
         self._monitor_previous_temperature = value
         self._monitor_previous_time = dt_util.utcnow()
         self._monitor_stage = "thirty"
@@ -598,6 +623,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if trend is None or initial is None:
             await self._async_fail_monitor("Nie można obliczyć trendu temperatury")
             return
+        self._logger.debug("Mechanizm B: punkt 30 min, tryb=%s, temperatura=%.5f°C, trend=%s, trend początkowy=%s", self._monitor_mode, value, trend, initial)
         self._monitor_previous_temperature = value
         self._monitor_previous_time = dt_util.utcnow()
         if self._monitor_mode == "cooling":
@@ -623,6 +649,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if trend is None:
             await self._async_fail_monitor("Nie można obliczyć trendu temperatury")
             return
+        self._logger.debug("Mechanizm B: punkt kontrolny, etap=%s, temperatura=%.5f°C, trend=%s°C/30 min", self._monitor_stage, value, trend)
         self._monitor_previous_temperature = value
         self._monitor_previous_time = dt_util.utcnow()
         # The first later-stage check is the 60-minute checkpoint and
@@ -657,6 +684,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 await self._async_fail_monitor("Brak oczekiwanej reakcji termicznej po resecie Aqary")
             return
         self._monitor_restart_count += 1
+        self._logger.warning("Mechanizm B: rozpoczynam sekwencję odzyskiwania %s/%s dla %s", self._monitor_restart_count, AQARA_MAX_RECOVERY_RESTARTS, self.entity_id)
         try:
             opposite = 5.0 if self._aqara_expected == 30.0 else 30.0
             sent = await self._async_send_aqara(opposite, generation)
@@ -678,6 +706,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             await self._async_fail_monitor("Nie udało się wykonać sekwencji resetującej Aqarę")
 
     async def _async_fail_monitor(self, message: str):
+        self._logger.error("Blokada ogrzewania dla %s: %s", self.entity_id, message)
         self._error = True
         self._error_message = message
         self._heating_error_active = True
@@ -803,6 +832,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                         self.heat_off()
 
         except Exception as err:
+            self._logger.exception("Błąd podczas oceny stanu ogrzewania dla %s: %s", self.entity_id, err)
             self._hvac_action = "idle"
 
         finally:
