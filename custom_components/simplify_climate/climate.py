@@ -323,9 +323,10 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             try:
                 self._unsub_external_window_sensor()
             except Exception as err:
-                _LOGGER.exception("Błąd przy odsubskrybowaniu listenera czujnika okna: %s", err)
+                self._logger.exception("Błąd przy odsubskrybowaniu listenera czujnika okna: %s", err)
             finally:
                 self._unsub_external_window_sensor = None
+        self._logger.info("Zatrzymywanie encji %s; anulowanie zadań diagnostycznych", self.entity_id)
         self._cancel_heating_check()
         pending_tasks = list(self._aqara_tasks)
         for task in pending_tasks:
@@ -542,7 +543,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         except asyncio.CancelledError:
             raise
         except Exception:
-            _LOGGER.exception("Błąd monitorowania Aqary dla %s", self.entity_id)
+            self._logger.exception("Błąd monitorowania Aqary dla %s", self.entity_id)
             if generation == self._aqara_generation:
                 await self._async_fail_monitor("Błąd komunikacji z termostatem Aqara")
 
@@ -665,6 +666,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._schedule_monitor_check(1800, self._async_monitor_heating_later, generation)
 
     def _finish_thermal_monitor(self):
+        if self._monitor_mode is not None:
+            self._logger.info("Mechanizm B: diagnostyka zakończona dla %s", self.entity_id)
         if callable(self._monitor_timer_unsub):
             self._monitor_timer_unsub()
         self._monitor_timer_unsub = None
@@ -705,7 +708,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         except asyncio.CancelledError:
             raise
         except Exception:
-            _LOGGER.exception("Sekwencja resetująca Aqary nie powiodła się dla %s", self.entity_id)
+            self._logger.exception("Sekwencja resetująca Aqary nie powiodła się dla %s", self.entity_id)
             await self._async_fail_monitor("Nie udało się wykonać sekwencji resetującej Aqarę")
 
     async def _async_fail_monitor(self, message: str):
