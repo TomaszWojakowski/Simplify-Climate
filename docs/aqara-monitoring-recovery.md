@@ -194,9 +194,9 @@ Diagnostyka po zatrzymaniu grzania obejmuje wyłącznie dwie kontrole:
 | 10 min | 0–10 min | Obliczenie i zapamiętanie trendu początkowego; bez oceny skuteczności |
 | 30 min | 10–30 min | Trend musi być mniejszy niż trend z okresu 0–10 min |
 
-Jeżeli po 30 minutach trend z przedziału 10–30 min nie jest mniejszy od trendu początkowego, ale jednocześnie nie przekracza oczekiwanego trendu grzania (domyślnie 0,3°C/30 min), diagnostyka kończy się od razu bez błędu — nie czekamy na kolejne pomiary i nie wykonujemy resetu. Jeżeli trend przekracza próg oczekiwanego trendu grzania, zgłaszany jest błąd. W pozostałym przypadku, gdy warunek spadku nie jest spełniony, a reguła progu nie rozstrzyga wyniku, wykonywany jest reset Aqary. Po przywróceniu i potwierdzeniu oczekiwanej wartości cała sekwencja po wyłączeniu zaczyna się od początku: nowe okno 0–10 min i ponowna kontrola 10–30 min. Nie wolno kontynuować poprzednich okien pomiarowych.
+Jeżeli po 30 minutach oba warunki są spełnione — trend z przedziału 10–30 min jest mniejszy od trendu początkowego oraz nie przekracza oczekiwanego trendu grzania (domyślnie 0,3°C/30 min) — diagnostyka kończy się od razu bez błędu. Nie czekamy na kolejne pomiary i nie wykonujemy resetu. Jeżeli trend przekracza próg oczekiwanego trendu grzania, zgłaszany jest błąd. Jeżeli trend nie jest mniejszy od trendu początkowego, ale nie przekracza progu oczekiwanego trendu grzania, nadal obowiązuje zasada: wykonać dozwolony reset, a po wyczerpaniu limitu zakończyć bez błędu. Po przywróceniu i potwierdzeniu oczekiwanej wartości cała sekwencja po wyłączeniu zaczyna się od początku: nowe okno 0–10 min i ponowna kontrola 10–30 min. Nie wolno kontynuować poprzednich okien pomiarowych.
 
-Liczba restartów jest taka sama jak dla diagnostyki grzania i korzysta z tego samego wewnętrznego parametru (domyślnie 1, bez pola w konfiguracji użytkownika).
+Liczba restartów jest taka sama jak dla diagnostyki grzania i korzysta z tego samego wewnętrznego parametru. Na obecnym etapie przyjmujemy **1 pełną sekwencję resetującą**; parametr pozostaje wewnętrzny, bez pola w konfiguracji użytkownika, i może zostać zmieniony w przyszłości.
 
 Dodatkowa reguła określa, kiedy po wyłączeniu grzania zgłosić błąd:
 - jeśli trend po wyłączeniu przekracza wartość oczekiwanego trendu dla grzania (domyślnie 0,3°C/30 min), zgłosić błąd;
