@@ -101,7 +101,7 @@ Jeżeli żądanie zmieni się w trakcie sekwencji, przywrócić nową wartość 
 
 Obsługa zewnętrznego pomiaru jest opcjonalnym rozszerzeniem. Nie wymaga wyboru producenta ani dodatkowego pola w konfiguracji wpisu Simplify Climate.
 
-Podczas uruchamiania encji integracja sprawdza encje przypisane w rejestrze Home Assistant do tego samego urządzenia co skonfigurowany fizyczny termostat. Funkcja zostaje aktywowana tylko wtedy, gdy wykryte zostaną oba elementy:
+Podczas uruchamiania encji integracja sprawdza encje przypisane w rejestrze Home Assistant do tego samego urządzenia co skonfigurowany fizyczny termostat. Jeśli komplet nie jest jeszcze dostępny (np. Zigbee2MQTT rejestruje encje z opóźnieniem), integracja ponawia samo wykrywanie w tle: najpierw 10 razy co 60 sekund, a następnie raz na godzinę przez kolejne 10 godzin. Pierwsza próba odbywa się od razu podczas uruchamiania encji. Po znalezieniu kompletu integracja konfiguruje pomiar i kończy ponawianie. Po wyczerpaniu wszystkich prób pozostawia standardowe sterowanie `climate`; brak opcjonalnych encji sam w sobie nie blokuje ogrzewania. Ponawianie jest anulowane przy usuwaniu/przeładowaniu encji. Funkcja zostaje aktywowana tylko wtedy, gdy wykryte zostaną oba elementy:
 
 - encja `select` oferująca jednocześnie opcje `internal` i `external`;
 - encja `number` o identyfikatorze kończącym się na `_external_temperature_input`.
