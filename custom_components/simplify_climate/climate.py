@@ -625,8 +625,11 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return
         self._monitor_previous_temperature = value
         self._monitor_previous_time = dt_util.utcnow()
-        elapsed = (dt_util.utcnow() - self._monitor_started_at).total_seconds() / 60
-        threshold = DEFAULT_EXPECTED_TREND * (0.5 if elapsed < 75 else 1.0)
+        # The first later-stage check is the 60-minute checkpoint and
+        # keeps the 50% threshold even if temperature-read retries delayed it.
+        threshold = DEFAULT_EXPECTED_TREND * (
+            0.5 if self._monitor_stage == "sixty" else 1.0
+        )
         if trend < threshold:
             await self._recover_aqara(generation)
             return
