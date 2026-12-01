@@ -571,7 +571,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         elapsed = (dt_util.utcnow() - self._monitor_previous_time).total_seconds()
         if elapsed <= 0:
             return None
-        return round((value - self._monitor_previous_temperature) * 1800 / elapsed, 5)
+        # Keep full calculation precision for comparisons; do not round first.
+        return (value - self._monitor_previous_temperature) * 1800 / elapsed
 
     async def _async_monitor_ten(self, generation: int):
         self._monitor_timer_unsub = None
