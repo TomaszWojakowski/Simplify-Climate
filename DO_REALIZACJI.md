@@ -13,6 +13,8 @@
 - [x] Serializacja komend Aqary i unieważnianie nieaktualnych operacji.
 - [x] Wyłączenie termostatu i otwarcie okna zamykają zawór także bez odczytu temperatury.
 - [x] Wspólny próg trendu 0,3°C/30 min pozostaje stałą wewnętrzną, bez pola konfiguracji.
+- [x] Poziom logowania per wpis integracji: ERROR, WARNING, INFO, DEBUG; domyślnie INFO.
+- [x] Logi diagnostyczne Mechanizmu A/B, komend Aqary, odzyskiwania, błędów i cyklu życia.
 - [ ] Testy automatyczne z mockami Home Assistant/Aqary.
 - [ ] Testy na rzeczywistym Home Assistant oraz scenariusze restartu, reload i zmiany żądania.
 
