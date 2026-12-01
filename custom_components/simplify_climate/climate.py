@@ -435,8 +435,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             self._last_external_climate_set_temperature = datetime.now()
 
     async def async_boost(self):
-        # Boost always acknowledges and clears a latched error first.
+        # Clear the latched error before evaluating whether heating can start.
         self._clear_heating_error()
+        self._hvac_mode = "heat"
         if self._hvac_action == "heating":
             self.synchronize_ha()
             return
@@ -795,7 +796,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             # kończymy grzać
             if (self._hvac_action == "heating"):
                 if (self._current_temperature >= self._target_temperature):
-                    self._hvac_action = "idle"
+                    self.heat_stop()
                     return
 
             # jeśli tryb grzania a akcja off to korygujemy na idle
