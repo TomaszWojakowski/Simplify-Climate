@@ -135,6 +135,17 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._heating_check_id = None
         self._heating_check_generation = 0
         self._heating_error_active = False
+        self._aqara_expected = None
+        self._aqara_generation = 0
+        self._aqara_task = None
+        self._monitor_timer_unsub = None
+        self._monitor_mode = None
+        self._monitor_stage = None
+        self._monitor_previous_temperature = None
+        self._monitor_previous_time = None
+        self._monitor_initial_trend = None
+        self._monitor_restart_count = 0
+        self._monitor_read_retries = 0
         self._unsub_check_climate = None
         self._started = False
         self._lock = asyncio.Lock()
@@ -436,235 +447,268 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self.synchronize_ha()
 
     def _cancel_heating_check(self):
-        if callable(self._heating_check_unsub):
-            self._heating_check_unsub()
-        self._heating_check_unsub = None
-        if callable(self._heating_initial_trend_unsub):
-            self._heating_initial_trend_unsub()
-        self._heating_initial_trend_unsub = None
-        if callable(self._heating_sample_unsub):
-            self._heating_sample_unsub()
-        self._heating_sample_unsub = None
+        """Cancel diagnostic timers and invalidate pending Aqara operations."""
+        for attr in ("_heating_check_unsub", "_heating_initial_trend_unsub",
+                     "_heating_sample_unsub", "_monitor_timer_unsub"):
+            unsub = getattr(self, attr, None)
+            if callable(unsub):
+                unsub()
+            setattr(self, attr, None)
         self._temperature_samples.clear()
         self._heating_check_generation += 1
         self._heating_check_id = None
-
-    def _schedule_heating_check(self):
-        if callable(self._heating_check_unsub):
-            self._heating_check_unsub()
-        self._heating_check_unsub = None
-        if (
-            self._heating_check_enabled
-            and self._hvac_action == "heating"
-            and not self._heating_error_active
-            and self._heating_check_id is not None
-        ):
-            check_id = self._heating_check_id
-            self._heating_check_unsub = async_call_later(
-                self.hass,
-                30 * 60,
-                lambda now: self.hass.add_job(self._async_check_heating, now, check_id),
-            )
-
-    async def _async_begin_heating_check(self, check_id):
-        if (
-            not self._heating_check_enabled
-            or self._heating_error_active
-            or self._hvac_action != "heating"
-            or check_id != self._heating_check_id
-        ):
-            return
-
-        self._heating_check_initial_temperature = self._current_temperature
-        self._heating_check_last_trend = None
-        self._temperature_samples.clear()
-        if self._current_temperature is not None:
-            self._record_temperature_sample(self._current_temperature)
-            self._schedule_initial_trend_calculation(check_id)
-        self._schedule_heating_check()
-        self._schedule_heating_sample(check_id)
-
-    def _schedule_heating_sample(self, check_id):
-        """Collect periodic samples so the 10-minute trend has usable data."""
-        if callable(self._heating_sample_unsub):
-            self._heating_sample_unsub()
-        self._heating_sample_unsub = None
-        if (
-            self._heating_check_enabled
-            and self._hvac_action == "heating"
-            and not self._heating_error_active
-            and check_id == self._heating_check_id
-        ):
-            self._heating_sample_unsub = async_call_later(
-                self.hass,
-                60,
-                lambda now: self.hass.add_job(self._async_record_heating_sample, now, check_id),
-            )
-
-    async def _async_record_heating_sample(self, now, check_id):
-        self._heating_sample_unsub = None
-        if (
-            check_id != self._heating_check_id
-            or not self._heating_check_enabled
-            or self._heating_error_active
-            or self._hvac_action != "heating"
-        ):
-            return
-        if self._current_temperature is not None:
-            self._record_temperature_sample(self._current_temperature)
-        self._schedule_heating_sample(check_id)
-
-    def _schedule_initial_trend_calculation(self, check_id):
-        if callable(self._heating_initial_trend_unsub):
-            self._heating_initial_trend_unsub()
-        self._heating_initial_trend_unsub = async_call_later(
-            self.hass,
-            10 * 60,
-            lambda now: self.hass.add_job(self._async_calculate_initial_trend, now, check_id),
-        )
-
-    async def _async_calculate_initial_trend(self, now, check_id):
-        self._heating_initial_trend_unsub = None
-        if (
-            check_id != self._heating_check_id
-            or not self._heating_check_enabled
-            or self._heating_error_active
-            or self._hvac_action != "heating"
-        ):
-            return
-
-        if self._current_temperature is not None:
-            self._record_temperature_sample(self._current_temperature)
-        trend = self._calculate_temperature_trend(10)
-        if trend is None:
-            _LOGGER.debug(
-                "Za mało danych do obliczenia początkowego trendu temperatury dla %s",
-                self.entity_id,
-            )
-            return
-
-        self._heating_check_last_trend = trend
-        _LOGGER.debug(
-            "Początkowy trend temperatury dla %s: %.4f °C/min",
-            self.entity_id,
-            trend,
-        )
+        self._aqara_generation += 1
+        task = self._aqara_task
+        self._aqara_task = None
+        if task is not None and not task.done():
+            task.cancel()
+        self._monitor_mode = None
+        self._monitor_stage = None
+        self._monitor_previous_temperature = None
+        self._monitor_previous_time = None
+        self._monitor_initial_trend = None
+        self._monitor_read_retries = 0
 
     def _clear_heating_error(self):
+        """Clear a latched error only after explicit Boost or integration setup."""
         self._error = False
         self._error_message = ""
         self._heating_error_active = False
-        self._heating_check_initial_temperature = None
         self._cancel_heating_check()
         if self._hvac_action == "off" and self._hvac_mode == "heat":
             self._hvac_action = "idle"
 
-    async def _async_check_heating(self, now, check_id):
-        if check_id != self._heating_check_id:
+    def _start_aqara_operation(self, target: float, monitor_mode: str | None):
+        """Start Mechanism A; Mechanism B follows only after confirmation."""
+        self._cancel_heating_check()
+        self._aqara_expected = float(target)
+        if not self._heating_check_enabled:
+            self.external_climate_set_temperature(target)
             return
-        self._heating_check_unsub = None
-        if not self._heating_check_enabled or self._heating_error_active or self._hvac_action != "heating":
-            return
-        if self._current_temperature is None:
-            _LOGGER.debug(
-                "Brak bieżącej temperatury podczas kontroli ogrzewania dla %s",
-                self.entity_id,
-            )
-            self._schedule_heating_check()
-            return
+        generation = self._aqara_generation
+        self._monitor_mode = monitor_mode
+        self._monitor_restart_count = 0
+        self._aqara_task = self.hass.async_create_task(
+            self._async_verify_aqara(target, generation, monitor_mode)
+        )
 
-        # If heating began while the temperature sensor had no valid state,
-        # establish the baseline at the first available reading.
-        if self._heating_check_initial_temperature is None:
-            self._heating_check_initial_temperature = self._current_temperature
-            self._heating_check_last_trend = None
-            self._temperature_samples.clear()
-            self._record_temperature_sample(self._current_temperature)
-            self._schedule_initial_trend_calculation(check_id)
-            self._schedule_heating_check()
-            return
+    async def _async_send_aqara(self, target: float):
+        await self.hass.services.async_call(
+            "climate", "set_temperature",
+            {"entity_id": self._external_climate, "temperature": float(target)},
+        )
 
-        if self._current_temperature >= self._heating_check_initial_temperature + 0.1:
-            self._heating_check_initial_temperature = None
-            self._cancel_heating_check()
-            self.synchronize_ha()
-            return
+    def _aqara_matches(self, target: float) -> bool:
+        state = self.hass.states.get(self._external_climate)
+        if state is None or state.state != "heat":
+            return False
+        actual = self._parse_sensor_state(state.attributes.get("temperature"))
+        return actual is not None and abs(actual - target) <= 1.0
 
-        self._record_temperature_sample(self._current_temperature)
-        trend = self._calculate_temperature_trend(10)
+    async def _async_wait_aqara_report(self, target: float, generation: int) -> bool:
+        deadline = dt_util.utcnow() + timedelta(seconds=5)
+        while dt_util.utcnow() < deadline:
+            if generation != self._aqara_generation:
+                return False
+            if self._aqara_matches(target):
+                return True
+            await asyncio.sleep(0.25)
+        return generation == self._aqara_generation and self._aqara_matches(target)
+
+    async def _async_verify_aqara(self, target: float, generation: int,
+                                  monitor_mode: str | None):
+        """Mechanism A: first send plus five retries, one minute apart."""
+        try:
+            for attempt in range(6):
+                if generation != self._aqara_generation or self._heating_error_active:
+                    return
+                await self._async_send_aqara(target)
+                if await self._async_wait_aqara_report(target, generation):
+                    if generation == self._aqara_generation and monitor_mode:
+                        self._start_thermal_monitor(monitor_mode, generation)
+                    return
+                if attempt < 5:
+                    await asyncio.sleep(55)
+            if generation == self._aqara_generation:
+                await self._async_fail_monitor("Aqara nie przyjęła oczekiwanej wartości zadanej")
+                try:
+                    await self._async_send_aqara(5.0)
+                except Exception:
+                    _LOGGER.exception("Nie udało się wysłać bezpiecznej wartości 5°C do Aqary")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _LOGGER.exception("Błąd komunikacji z Aqarą dla %s", self.entity_id)
+            if generation == self._aqara_generation:
+                await self._async_fail_monitor("Błąd komunikacji z termostatem Aqara")
+                try:
+                    await self._async_send_aqara(5.0)
+                except Exception:
+                    _LOGGER.exception("Nie udało się wysłać bezpiecznej wartości 5°C do Aqary")
+
+    def _start_thermal_monitor(self, mode: str, generation: int):
+        if generation != self._aqara_generation or self._heating_error_active:
+            return
+        self._monitor_mode = mode
+        self._monitor_stage = "zero"
+        self._monitor_previous_temperature = None
+        self._monitor_previous_time = None
+        self._monitor_initial_trend = None
+        self._monitor_read_retries = 0
+        self._monitor_started_at = dt_util.utcnow()
+        self._schedule_monitor_check(0, self._async_monitor_zero, generation)
+
+    def _schedule_monitor_check(self, delay: int, method, generation: int):
+        if callable(self._monitor_timer_unsub):
+            self._monitor_timer_unsub()
+        self._monitor_timer_unsub = async_call_later(
+            self.hass, delay,
+            lambda now: self.hass.async_create_task(method(generation)),
+        )
+
+    async def _async_monitor_temperature(self, generation: int, retry_method):
+        if generation != self._aqara_generation or self._heating_error_active:
+            return None
+        value = self._current_temperature
+        if value is not None:
+            self._monitor_read_retries = 0
+            return float(value)
+        if self._monitor_read_retries < 2:
+            self._monitor_read_retries += 1
+            self._schedule_monitor_check(60, retry_method, generation)
+            return None
+        await self._async_fail_monitor("Brak odczytu temperatury po dwóch ponowieniach")
+        return None
+
+    async def _async_monitor_zero(self, generation: int):
+        self._monitor_timer_unsub = None
+        value = await self._async_monitor_temperature(generation, self._async_monitor_zero)
+        if value is None:
+            return
+        self._monitor_previous_temperature = value
+        self._monitor_previous_time = dt_util.utcnow()
+        self._monitor_stage = "ten"
+        self._schedule_monitor_check(600, self._async_monitor_ten, generation)
+
+    def _monitor_trend(self, value: float):
+        if self._monitor_previous_temperature is None or self._monitor_previous_time is None:
+            return None
+        elapsed = (dt_util.utcnow() - self._monitor_previous_time).total_seconds()
+        if elapsed <= 0:
+            return None
+        return round((value - self._monitor_previous_temperature) * 1800 / elapsed, 5)
+
+    async def _async_monitor_ten(self, generation: int):
+        self._monitor_timer_unsub = None
+        value = await self._async_monitor_temperature(generation, self._async_monitor_ten)
+        if value is None:
+            return
+        self._monitor_initial_trend = self._monitor_trend(value)
+        self._monitor_previous_temperature = value
+        self._monitor_previous_time = dt_util.utcnow()
+        self._monitor_stage = "thirty"
+        self._schedule_monitor_check(1200, self._async_monitor_thirty, generation)
+
+    async def _async_monitor_thirty(self, generation: int):
+        self._monitor_timer_unsub = None
+        value = await self._async_monitor_temperature(generation, self._async_monitor_thirty)
+        if value is None:
+            return
+        trend = self._monitor_trend(value)
+        initial = self._monitor_initial_trend
+        if trend is None or initial is None:
+            await self._async_fail_monitor("Nie można obliczyć trendu temperatury")
+            return
+        self._monitor_previous_temperature = value
+        self._monitor_previous_time = dt_util.utcnow()
+        if self._monitor_mode == "cooling":
+            if trend > 0.3:
+                await self._async_fail_monitor("Temperatura nie spada po wyłączeniu grzania")
+            elif trend < initial:
+                self._finish_thermal_monitor()
+            else:
+                await self._recover_aqara(generation, no_error_after_limit=True)
+            return
+        if trend > initial and trend >= 0.3:
+            self._finish_thermal_monitor()
+            return
+        self._monitor_stage = "sixty"
+        self._schedule_monitor_check(1800, self._async_monitor_heating_later, generation)
+
+    async def _async_monitor_heating_later(self, generation: int):
+        self._monitor_timer_unsub = None
+        value = await self._async_monitor_temperature(generation, self._async_monitor_heating_later)
+        if value is None:
+            return
+        trend = self._monitor_trend(value)
         if trend is None:
-            _LOGGER.debug(
-                "Brak wystarczających danych trendu do kontroli ogrzewania dla %s",
-                self.entity_id,
-            )
-            self._schedule_heating_check()
+            await self._async_fail_monitor("Nie można obliczyć trendu temperatury")
             return
-
-        # If the initial trend could not be collected, use the first valid
-        # trend available at a scheduled check as the comparison baseline.
-        if self._heating_check_last_trend is None:
-            self._heating_check_last_trend = trend
-            self._heating_check_initial_temperature = self._current_temperature
-            _LOGGER.debug(
-                "Ustalono zastępczy trend początkowy dla %s: %.4f °C/min",
-                self.entity_id,
-                trend,
-            )
-            self._schedule_heating_check()
-            self.synchronize_ha()
+        self._monitor_previous_temperature = value
+        self._monitor_previous_time = dt_util.utcnow()
+        elapsed = (dt_util.utcnow() - self._monitor_started_at).total_seconds() / 60
+        threshold = 0.15 if elapsed < 75 else 0.3
+        if trend < threshold:
+            await self._recover_aqara(generation)
             return
+        self._monitor_stage = "later"
+        self._schedule_monitor_check(1800, self._async_monitor_heating_later, generation)
 
-        if trend > 0 or trend > self._heating_check_last_trend:
-            # Start another 30-minute stage from the current temperature,
-            # matching the original Node-RED flow.
-            self._heating_check_initial_temperature = self._current_temperature
-            self._heating_check_last_trend = trend
-            self._schedule_heating_check()
-            self.synchronize_ha()
+    def _finish_thermal_monitor(self):
+        if callable(self._monitor_timer_unsub):
+            self._monitor_timer_unsub()
+        self._monitor_timer_unsub = None
+        self._monitor_mode = None
+        self._monitor_stage = None
+        self._monitor_previous_temperature = None
+        self._monitor_previous_time = None
+        self._monitor_initial_trend = None
+        self._monitor_read_retries = 0
+
+    async def _recover_aqara(self, generation: int, no_error_after_limit: bool = False):
+        if generation != self._aqara_generation or self._heating_error_active:
             return
-
-        if trend < 0 and trend <= self._heating_check_last_trend:
-            self._error = True
-            self._error_message = "Termostat nie grzeje"
-            self._heating_error_active = True
-            self._heating_check_initial_temperature = None
-            self._hvac_mode = "off"
-            self.heat_off()
-            self.synchronize_ha()
+        if self._monitor_restart_count >= 1:
+            if no_error_after_limit:
+                self._finish_thermal_monitor()
+            else:
+                await self._async_fail_monitor("Brak oczekiwanej reakcji termicznej po resecie Aqary")
             return
+        self._monitor_restart_count += 1
+        try:
+            opposite = 5.0 if self._aqara_expected == 30.0 else 30.0
+            await self._async_send_aqara(opposite)
+            await asyncio.sleep(7)
+            if generation != self._aqara_generation or self._heating_error_active:
+                return
+            target = 30.0 if self._hvac_action == "heating" and self._hvac_mode == "heat" else 5.0
+            self._aqara_expected = target
+            await self._async_send_aqara(target)
+            if not await self._async_wait_aqara_report(target, generation):
+                await self._async_fail_monitor("Aqara nie potwierdziła wartości po sekwencji resetującej")
+                return
+            self._start_thermal_monitor("heating" if target == 30.0 else "cooling", generation)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _LOGGER.exception("Sekwencja resetująca Aqary nie powiodła się dla %s", self.entity_id)
+            await self._async_fail_monitor("Nie udało się wykonać sekwencji resetującej Aqarę")
 
-        # A flat trend without improvement matches neither Node-RED branch.
-        # End this diagnostic cycle without declaring a heating failure.
-        self._cancel_heating_check()
-        self.synchronize_ha()
-
-    def heat_off(self):
-        self._cancel_heating_check()
+    async def _async_fail_monitor(self, message: str):
+        self._error = True
+        self._error_message = message
+        self._heating_error_active = True
+        self._hvac_mode = "off"
         self._hvac_action = "off"
-        self._heating_started = None
-        self.external_climate_set_temperature(5)
         self._valve_open = False
-
-    def heat_stop(self):
-        self._cancel_heating_check()
-        self._heating_check_initial_temperature = None
-        self._hvac_action = "idle"
         self._heating_started = None
-        self.external_climate_set_temperature(5)
-        self._valve_open = False
-
-    def heat_start(self):
-        if self._heating_error_active:
-            return
-        self._hvac_action = "heating"
-        self._heating_started = datetime.now()
-        self.external_climate_set_temperature(30)
-        self._valve_open = True
-        if self._heating_check_enabled:
-            self._heating_check_id = self._heating_check_generation
-            self.hass.async_create_task(
-                self._async_begin_heating_check(self._heating_check_id)
-            )
+        self._finish_thermal_monitor()
+        self._aqara_generation += 1
+        task = self._aqara_task
+        self._aqara_task = None
+        if task is not None and task is not asyncio.current_task() and not task.done():
+            task.cancel()
+        self.synchronize_ha()
 
     def _main_heating(self):
         """Return the configured global heating-demand state."""
