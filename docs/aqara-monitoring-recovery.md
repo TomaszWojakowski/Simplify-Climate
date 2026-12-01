@@ -353,7 +353,7 @@ Kasowanie błędu w tych sytuacjach jest bezwarunkowe i nie zależy od tego, czy
 - [x] Mechanizm B: start dopiero po potwierdzeniu Mechanizmu A.
 - [x] Mechanizm B podczas grzania: pomiary 0, 10, 30, 60, 90 minut i dalej co 30 minut; trend liczony z dwóch pomiarów i rzeczywistego czasu.
 - [x] Mechanizm B po wyłączeniu: pomiary 0, 10 i 30 minut oraz odrębne kryteria zakończenia/błędu.
-- [x] Trend zaokrąglany do 5 miejsc po przecinku na potrzeby porównań.
+- [x] Trend porównywany bez wstępnego zaokrąglania; ewentualna prezentacja/logowanie do 5 miejsc po przecinku.
 - [x] Sekwencja odzyskiwania: wartość przeciwna, 7 sekund oczekiwania, ponowny odczyt stanu regulatora, przywrócenie aktualnej wartości i pełna weryfikacja Mechanizmem A.
 - [x] Po odzyskaniu cały cykl B rozpoczyna się od nowa; limit wynosi 1 sekwencję.
 - [x] Dwie próby ponowienia odczytu temperatury co minutę; po ich wyczerpaniu błąd i blokada.
