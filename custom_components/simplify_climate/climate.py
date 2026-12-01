@@ -501,6 +501,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                         elif generation == self._aqara_generation:
                             self._monitor_mode = None
                         return
+                if generation != self._aqara_generation or self._heating_error_active:
+                    return
                 if attempt < AQARA_COMMAND_ATTEMPTS - 1:
                     # Keep retry starts approximately one minute apart.
                     await asyncio.sleep(
