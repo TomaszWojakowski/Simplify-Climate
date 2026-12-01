@@ -153,6 +153,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._aqara_tasks = set()
         self._aqara_command_lock = asyncio.Lock()
         self._monitor_timer_unsub = None
+        self._logger.info("Mechanizm B: diagnostyka zakończona dla %s", self.entity_id)
         self._monitor_mode = None
         self._monitor_stage = None
         self._monitor_previous_temperature = None
@@ -607,7 +608,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if value is None:
             return
         self._monitor_initial_trend = self._monitor_trend(value)
-        self._logger.debug("Mechanizm B: punkt 10 min, temperatura=%.5f°C, trend początkowy=%s°C/30 min", value, self._monitor_initial_trend)
+        self._logger.debug("Mechanizm B: punkt 10 min, temperatura=%.5f°C, czas=%s, trend początkowy=%s°C/30 min", value, dt_util.utcnow().isoformat(), self._monitor_initial_trend)
         self._monitor_previous_temperature = value
         self._monitor_previous_time = dt_util.utcnow()
         self._monitor_stage = "thirty"
@@ -623,7 +624,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if trend is None or initial is None:
             await self._async_fail_monitor("Nie można obliczyć trendu temperatury")
             return
-        self._logger.debug("Mechanizm B: punkt 30 min, tryb=%s, temperatura=%.5f°C, trend=%s, trend początkowy=%s", self._monitor_mode, value, trend, initial)
+        self._logger.debug("Mechanizm B: punkt 30 min, tryb=%s, temperatura=%.5f°C, czas=%s, trend=%s°C/30 min, trend początkowy=%s°C/30 min, próg=%s°C/30 min", self._monitor_mode, value, dt_util.utcnow().isoformat(), trend, initial, DEFAULT_EXPECTED_TREND)
         self._monitor_previous_temperature = value
         self._monitor_previous_time = dt_util.utcnow()
         if self._monitor_mode == "cooling":
@@ -649,7 +650,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if trend is None:
             await self._async_fail_monitor("Nie można obliczyć trendu temperatury")
             return
-        self._logger.debug("Mechanizm B: punkt kontrolny, etap=%s, temperatura=%.5f°C, trend=%s°C/30 min", self._monitor_stage, value, trend)
+        self._logger.debug("Mechanizm B: punkt kontrolny, etap=%s, temperatura=%.5f°C, czas=%s, trend=%s°C/30 min", self._monitor_stage, value, dt_util.utcnow().isoformat(), trend)
         self._monitor_previous_temperature = value
         self._monitor_previous_time = dt_util.utcnow()
         # The first later-stage check is the 60-minute checkpoint and
@@ -687,6 +688,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._logger.warning("Mechanizm B: rozpoczynam sekwencję odzyskiwania %s/%s dla %s", self._monitor_restart_count, AQARA_MAX_RECOVERY_RESTARTS, self.entity_id)
         try:
             opposite = 5.0 if self._aqara_expected == 30.0 else 30.0
+            self._logger.debug("Odzyskiwanie Aqary: impuls przeciwny %.1f°C; bieżące żądanie=%s", opposite, self._aqara_expected)
             sent = await self._async_send_aqara(opposite, generation)
             if not sent:
                 return
@@ -694,6 +696,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             if generation != self._aqara_generation or self._heating_error_active:
                 return
             target = 30.0 if self._hvac_action == "heating" and self._hvac_mode == "heat" else 5.0
+            self._logger.debug("Odzyskiwanie Aqary: po impulsie aktualny stan regulatora wymaga %.1f°C", target)
             self._aqara_expected = target
             # Reuse the full Mechanism A retry/confirmation policy after recovery.
             await self._async_verify_aqara(
