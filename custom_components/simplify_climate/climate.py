@@ -4,7 +4,6 @@ from homeassistant.components.climate import ClimateEntity
 from homeassistant.components.climate.const import ClimateEntityFeature
 
 import logging
-from collections import deque
 from homeassistant.helpers.event import async_track_state_change_event, async_call_later
 from homeassistant.util import dt as dt_util
 
@@ -126,14 +125,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._error = False
         self._error_message = ""
         self._heating_check_enabled = heating_check_enabled
-        self._heating_check_initial_temperature = None
-        self._heating_check_last_trend = 0.0
-        self._heating_check_unsub = None
-        self._heating_initial_trend_unsub = None
-        self._heating_sample_unsub = None
-        self._temperature_samples = deque()
-        self._heating_check_id = None
-        self._heating_check_generation = 0
         self._heating_error_active = False
         self._aqara_expected = None
         self._aqara_generation = 0
@@ -257,22 +248,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return
 
         self._current_temperature = new_val
-        if new_val is not None:
-            self._record_temperature_sample(new_val)
-            # If heating started without a valid sensor reading, begin the
-            # initial trend window as soon as the first reading arrives.
-            if (
-                self._heating_check_enabled
-                and self._hvac_action == "heating"
-                and self._heating_check_id is not None
-                and self._heating_check_initial_temperature is None
-            ):
-                self._heating_check_initial_temperature = new_val
-                self._heating_check_last_trend = None
-                self._temperature_samples.clear()
-                self._record_temperature_sample(new_val)
-                self._schedule_initial_trend_calculation(self._heating_check_id)
-
         self.validate_and_write_to_ha()
 
     async def _external_window_sensor_changed(self, entity_id, old_state, new_state):
@@ -357,8 +332,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             temp_state = self.hass.states.get(self._external_temp_sensor)
             if temp_state:
                 self._current_temperature = self._parse_sensor_state(temp_state.state)
-                if self._current_temperature is not None:
-                    self._record_temperature_sample(self._current_temperature)
             self._unsub_external_temp_sensor = async_track_state_change_event(
                 self.hass,
                 self._external_temp_sensor,
@@ -455,9 +428,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             if callable(unsub):
                 unsub()
             setattr(self, attr, None)
-        self._temperature_samples.clear()
-        self._heating_check_generation += 1
-        self._heating_check_id = None
         self._aqara_generation += 1
         task = self._aqara_task
         self._aqara_task = None
@@ -823,27 +793,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     def synchronize_ha(self):
         self.async_write_ha_state()
         async_dispatcher_send(self.hass, self._external_climate+ "update_signal")
-
-    def _record_temperature_sample(self, temperature):
-        """Keep recent temperature readings in this climate instance."""
-        now = dt_util.utcnow()
-        self._temperature_samples.append((now, float(temperature)))
-        cutoff = now - timedelta(minutes=10)
-        while self._temperature_samples and self._temperature_samples[0][0] < cutoff:
-            self._temperature_samples.popleft()
-
-    def _calculate_temperature_trend(self, minutes=10):
-        """Calculate a simple first-to-last temperature trend in °C/min."""
-        cutoff = dt_util.utcnow() - timedelta(minutes=minutes)
-        samples = [sample for sample in self._temperature_samples if sample[0] >= cutoff]
-        if len(samples) < 2:
-            return None
-
-        elapsed_minutes = (samples[-1][0] - samples[0][0]).total_seconds() / 60
-        if elapsed_minutes <= 0:
-            return None
-
-        return (samples[-1][1] - samples[0][1]) / elapsed_minutes
 
     async def check_climate(self, now):
         """Fallback watchdog; it never competes with an active A/B operation."""
