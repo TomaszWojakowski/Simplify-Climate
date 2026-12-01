@@ -197,7 +197,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         )
         self._planned_temperature = temperature
         if target_changed:
-            self._clear_heating_error()
             self._target_temperature = temperature
         # An explicit plan application always re-evaluates the controller.
         self.validate_and_write_to_ha()
@@ -208,8 +207,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     
     async def async_set_hvac_mode(self, hvac_mode):
         if hvac_mode is not None and hvac_mode in self._hvac_modes:
-            if hvac_mode == "heat" and self._hvac_mode != "heat":
-                self._clear_heating_error()
             self._hvac_mode = hvac_mode
             self.validate_and_write_to_ha()
 
@@ -224,7 +221,6 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     async def async_set_temperature(self, **kwargs):
         temperature = kwargs.get("temperature")
         if temperature is not None and not isclose(float(temperature), float(self._target_temperature), abs_tol=0.001):
-            self._clear_heating_error()
             self._target_temperature = float(temperature)
             self.validate_and_write_to_ha()
 
