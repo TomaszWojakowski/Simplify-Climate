@@ -137,6 +137,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._global_heating_entity = global_heating_entity
         self._unsub_global_heating = None
         self._unsub_external_temp_sensor = None
+        self._external_temperature_select = None
+        self._external_temperature_number = None
+        self._external_temperature_lock = asyncio.Lock()
         self._external_climate = climate_entity
         self._valve_open = None
         self._unsub_external_window_sensor = None
@@ -173,6 +176,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             "external_window_sensor": self._external_window_sensor,
             "global_heating_entity": self._global_heating_entity,
             "external_climate": self._external_climate,
+            "external_temperature_select": self._external_temperature_select,
+            "external_temperature_input": self._external_temperature_number,
             "histeresis": self._histeresis,
             "heating_started": self._heating_started,
             "error": self._error,
@@ -270,6 +275,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return
 
         self._current_temperature = new_val
+        if self._external_temperature_number is not None:
+            await self._async_update_external_temperature(new_val)
         self.validate_and_write_to_ha()
 
     async def _external_window_sensor_changed(self, entity_id, old_state, new_state):
@@ -309,6 +316,143 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         except (ValueError, TypeError):
             self._logger.debug("Nie można sparsować stanu sensora '%s' jako float", raw_state)
             return None
+
+    def _discover_external_temperature_controls(self):
+        """Find optional external-temperature controls belonging to the configured valve."""
+        registry = er.async_get(self.hass)
+        climate_entry = registry.async_get(self._external_climate)
+        if climate_entry is None or climate_entry.device_id is None:
+            return None, None
+
+        related_entries = [
+            entry for entry in registry.entities.values()
+            if entry.device_id == climate_entry.device_id
+        ]
+        select_entity = None
+        number_entity = None
+
+        for entry in related_entries:
+            if entry.domain == "select":
+                state = self.hass.states.get(entry.entity_id)
+                options = state.attributes.get("options", []) if state else []
+                normalized_options = {str(option).lower() for option in options}
+                if {"internal", "external"}.issubset(normalized_options):
+                    if select_entity is not None:
+                        self._logger.warning(
+                            "Wykryto więcej niż jedną encję select internal/external dla %s; "
+                            "automatyczna obsługa temperatury zewnętrznej pominięta",
+                            self._external_climate,
+                        )
+                        return None, None
+                    select_entity = entry.entity_id
+            elif (
+                entry.domain == "number"
+                and entry.entity_id.lower().endswith("_external_temperature_input")
+            ):
+                if number_entity is not None:
+                    self._logger.warning(
+                        "Wykryto więcej niż jedną encję external_temperature_input dla %s; "
+                        "automatyczna obsługa temperatury zewnętrznej pominięta",
+                        self._external_climate,
+                    )
+                    return None, None
+                number_entity = entry.entity_id
+
+        if select_entity is None or number_entity is None:
+            return None, None
+        return select_entity, number_entity
+
+    async def _async_setup_external_temperature(self):
+        """Enable and initialize external sensing when the valve exposes both controls."""
+        select_entity, number_entity = self._discover_external_temperature_controls()
+        if select_entity is None or number_entity is None:
+            self._logger.info(
+                "Brak kompletu opcjonalnych encji zewnętrznego pomiaru dla %s; "
+                "pozostaje standardowe sterowanie climate",
+                self._external_climate,
+            )
+            return
+
+        self._external_temperature_select = select_entity
+        self._external_temperature_number = number_entity
+        self._logger.info(
+            "Wykryto obsługę temperatury zewnętrznej: select=%s, number=%s",
+            select_entity,
+            number_entity,
+        )
+
+        if self._current_temperature is None:
+            await self._async_fail_monitor(
+                "Niedostępny czujnik temperatury pomieszczenia wymagany przez zewnętrzny pomiar zaworu"
+            )
+            return
+
+        try:
+            async with self._external_temperature_lock:
+                select_state = self.hass.states.get(select_entity)
+                if select_state is None or select_state.state != "external":
+                    await self.hass.services.async_call(
+                        "select",
+                        "select_option",
+                        {"entity_id": select_entity, "option": "external"},
+                    )
+                await self._async_write_external_temperature(self._current_temperature)
+            self._logger.info(
+                "Włączono zewnętrzny pomiar temperatury dla %s; wartość początkowa %.2f°C",
+                self._external_climate,
+                self._current_temperature,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            self._logger.exception(
+                "Nie udało się uruchomić zewnętrznego pomiaru temperatury dla %s",
+                self._external_climate,
+            )
+            await self._async_fail_monitor(
+                f"Nie udało się skonfigurować zewnętrznego pomiaru temperatury: {err}"
+            )
+
+    async def _async_write_external_temperature(self, temperature: float):
+        """Send a valid room-temperature reading to the valve's external input."""
+        if temperature is None or not 0 <= float(temperature) <= 55:
+            raise ValueError("Temperatura zewnętrzna musi mieścić się w zakresie 0–55°C")
+        await self.hass.services.async_call(
+            "number",
+            "set_value",
+            {
+                "entity_id": self._external_temperature_number,
+                "value": float(temperature),
+            },
+        )
+
+    async def _async_update_external_temperature(self, temperature: float | None):
+        """Keep the valve's external input synchronized with the room sensor."""
+        if self._heating_error_active:
+            return
+        if temperature is None:
+            await self._async_fail_monitor(
+                "Niedostępny czujnik temperatury pomieszczenia używany przez zawór"
+            )
+            return
+        try:
+            async with self._external_temperature_lock:
+                await self._async_write_external_temperature(temperature)
+            self._logger.debug(
+                "Zaktualizowano zewnętrzną temperaturę zaworu %s: %.2f°C",
+                self._external_climate,
+                temperature,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            self._logger.exception(
+                "Nie udało się zaktualizować zewnętrznej temperatury zaworu %s",
+                self._external_climate,
+            )
+            await self._async_fail_monitor(
+                f"Nie udało się przekazać temperatury do zaworu: {err}"
+            )
 
     async def async_will_remove_from_hass(self):
         """Wywoływane przy usuwaniu encji — odsubskrybuj listener."""
@@ -367,6 +511,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 self._external_temp_sensor,
                 self._handle_external_temp_sensor_event
             )
+        # Detect optional external-temperature controls exposed by the physical thermostat.
+        await self._async_setup_external_temperature()
+
         # sensor okna
         if (self._external_window_sensor is not None):
             window_state = self.hass.states.get(self._external_window_sensor)
