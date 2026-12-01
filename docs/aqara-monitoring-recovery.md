@@ -327,3 +327,13 @@ Kasowanie błędu w tych sytuacjach jest bezwarunkowe i nie zależy od tego, czy
 - [x] Czas oczekiwania na aktualizację stanu Aqary po komendzie — maksymalnie 5 sekund.
 - [x] Kiedy kasować błąd — zarówno przy starcie integracji, jak i przy jej ponownym załadowaniu.
 - [ ] Czy wartość zadana Aqary ma być potwierdzana dokładnie (30°C/5°C), czy z tolerancją.
+
+
+#### Kryterium potwierdzenia wartości zadanej Aqary
+
+- Komendy wysyłane do Aqary pozostają dokładnie takie jak dotychczas: **30°C** przy żądaniu grzania i **5°C** przy braku żądania.
+- Przy weryfikacji przyjęcia komendy dopuszczamy tolerancję **±1°C** względem wartości oczekiwanej:
+  - dla 30°C zakres **29–31°C** oznacza potwierdzenie;
+  - dla 5°C zakres **4–6°C** oznacza potwierdzenie.
+- Na aktualizację stanu po wysłaniu komendy czekamy maksymalnie **5 sekund**.
+- Tolerancja dotyczy wyłącznie oceny odczytanej wartości. Nie zmienia wartości komend wysyłanych do urządzenia.
