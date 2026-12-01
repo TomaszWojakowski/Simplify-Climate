@@ -97,6 +97,27 @@ Jeżeli żądanie zmieni się w trakcie sekwencji, przywrócić nową wartość 
 - Uruchomienie Home Assistanta oraz ponowne załadowanie wpisu integracji bezwarunkowo kasują błąd. Normalna logika regulatora później samodzielnie ocenia, czy grzanie powinno wystartować.
 - Zwykłe wyłączenie termostatu i otwarcie okna muszą zamykać zawór także wtedy, gdy czujnik temperatury jest niedostępny. Brak temperatury nie może blokować polecenia zamknięcia.
 
+## Automatyczne wykrywanie zewnętrznego czujnika temperatury
+
+Obsługa zewnętrznego pomiaru jest opcjonalnym rozszerzeniem. Nie wymaga wyboru producenta ani dodatkowego pola w konfiguracji wpisu Simplify Climate.
+
+Podczas uruchamiania encji integracja sprawdza encje przypisane w rejestrze Home Assistant do tego samego urządzenia co skonfigurowany fizyczny termostat. Funkcja zostaje aktywowana tylko wtedy, gdy wykryte zostaną oba elementy:
+
+- encja `select` oferująca jednocześnie opcje `internal` i `external`;
+- encja `number` o identyfikatorze kończącym się na `_external_temperature_input`.
+
+Jeśli komplet nie zostanie znaleziony albo wykryto niejednoznaczność, integracja nie ingeruje w dodatkowe encje i działa dotychczasowym, standardowym sposobem przez platformę `climate`.
+
+Po wykryciu funkcji integracja:
+1. przełącza źródło pomiaru termostatu na `external`;
+2. wysyła aktualny odczyt z czujnika temperatury pomieszczenia wskazanego już w konfiguracji Simplify Climate;
+3. aktualizuje wartość wejścia zewnętrznego przy każdej zmianie odczytu;
+4. nadal steruje zaworem przez standardową encję `climate` i nie zmienia mechanizmów A/B.
+
+Nie jest to bezpośrednie parowanie czujnika z zaworem. Simplify Climate przekazuje odczyt przez encje Home Assistant udostępnione przez integrację urządzenia (np. Zigbee2MQTT).
+
+Jeżeli po wykryciu funkcji źródłowy czujnik stanie się niedostępny albo nie uda się przełączyć trybu/przekazać temperatury, integracja zgłasza błąd i blokuje grzanie w tym pomieszczeniu. Nie przełącza automatycznie termostatu z powrotem na pomiar wewnętrzny. Odblokowanie podlega dotychczasowym zasadom kasowania błędu (Boost lub ponowne uruchomienie/przeładowanie wpisu).
+
 ## Diagnostyczne logowanie
 
 Poziom logowania jest ustawiany osobno w opcjach każdego wpisu integracji Simplify Climate. Dostępne poziomy:
