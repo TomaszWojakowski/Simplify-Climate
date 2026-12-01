@@ -194,7 +194,7 @@ Poniższe punkty uzupełniają wcześniejsze podsumowanie specyfikacji. Szczegó
 - Mechanizm B po wyłączeniu: jeżeli po 30 minutach trend 10–30 min jest mniejszy od trendu 0–10 min i nie przekracza oczekiwanego trendu grzania, diagnostyka kończy się od razu bez kolejnych pomiarów i bez resetu.
 - Brak odczytu temperatury: daną kontrolę ponawiamy po minucie, maksymalnie **2 razy** (parametr wewnętrzny, domyślnie 2). Po wyczerpaniu ponowień zgłaszamy błąd i blokujemy grzanie. Każde opóźnienie przesuwa dalszą diagnostykę o rzeczywisty czas.
 - Limit restartów B: obecnie **1 pełna sekwencja resetująca** na cykl diagnostyczny. Parametr jest wewnętrzny i może być zmieniony w przyszłości.
-- Trend obliczamy i porównujemy z dokładnością do **5 miejsc po przecinku**, bez wcześniejszego zaokrąglania wartości używanej w decyzjach.
+- Trend jest obliczany z pełną precyzją i porównywany bez wcześniejszego zaokrąglania; wartości prezentowane w logach mogą być formatowane do **5 miejsc po przecinku**.
 - Po kontroli grzania w 30. minucie, jeśli oba wymagane warunki są spełnione (trend 10–30 większy od trendu 0–10 oraz spełnia oczekiwany próg), diagnostyka kończy się sukcesem bez oczekiwania na kontrolę po 60 minutach.
 
 
@@ -216,7 +216,7 @@ Poniższe punkty uzupełniają wcześniejsze podsumowanie specyfikacji. Szczegó
 - [x] Mechanizm A — potwierdzenie wartości z tolerancją ±1°C i czasem oczekiwania do 5 sekund.
 - [x] Niepowodzenie A — błąd, blokada grzania i końcowa komenda 5°C bez weryfikacji.
 - [x] Mechanizm B — diagnostyka trendu podczas grzania oraz po jego wyłączeniu, z użyciem dwóch pomiarów i rzeczywistych znaczników czasu.
-- [x] Trend liczony i porównywany z dokładnością do 5 miejsc po przecinku.
+- [x] Trend liczony z pełną precyzją i porównywany bez wstępnego zaokrąglania; prezentacja/logowanie może używać 5 miejsc po przecinku.
 - [x] Sekwencja odzyskiwania Aqary, ponowne odczytanie stanu regulatora i weryfikacja przywróconej wartości przez Mechanizm A.
 - [x] Jeden wewnętrzny restart na cykl diagnostyczny.
 - [x] Dwie próby ponowienia odczytu temperatury; po ich wyczerpaniu błąd i blokada grzania.
