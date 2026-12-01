@@ -654,11 +654,10 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 return
             target = 30.0 if self._hvac_action == "heating" and self._hvac_mode == "heat" else 5.0
             self._aqara_expected = target
-            await self._async_send_aqara(target)
-            if not await self._async_wait_aqara_report(target, generation):
-                await self._async_fail_monitor("Aqara nie potwierdziła wartości po sekwencji resetującej")
-                return
-            self._start_thermal_monitor("heating" if target == 30.0 else "cooling", generation)
+            # Reuse the full Mechanism A retry/confirmation policy after recovery.
+            await self._async_verify_aqara(
+                target, generation, "heating" if target == 30.0 else "cooling"
+            )
         except asyncio.CancelledError:
             raise
         except Exception:
