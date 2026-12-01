@@ -286,3 +286,44 @@ Te ustalenia uzupełniają wcześniejszą specyfikację i są nadrzędne wobec s
 - **Brak odczytu temperatury:** daną kontrolę ponawiamy po minucie; jeśli odczyt nadal jest niemożliwy, ponawiamy ją jeszcze raz po kolejnej minucie. Liczba ponowień jest wewnętrznym parametrem, domyślnie 2. Opóźnienie przesuwa kolejne punkty diagnostyki o rzeczywisty czas oczekiwania. Po wyczerpaniu tych prób zachowanie wymaga doprecyzowania przed implementacją.
 - **Restart Mechanizmu B:** na obecnym etapie przyjmujemy jeden restart — jedną pełną sekwencję resetującą i ponowne rozpoczęcie diagnostyki od początku. Parametr pozostaje wewnętrzny i może być zmieniony w przyszłości.
 - **Precyzja:** obliczenia i porównania trendu wykonujemy z dokładnością do 5 miejsc po przecinku. Nie zaokrąglamy wartości przed porównaniem.
+
+
+### Uzupełnienie ustaleń — błędy Mechanizmu A/B i ich kasowanie (1 grudnia 2026)
+
+Poniższe decyzje są nadrzędne wobec wcześniejszych zapisów oznaczonych jako otwarte lub wymagające doprecyzowania.
+
+#### Brak dostępności temperatury
+
+- W zaplanowanym punkcie kontrolnym, jeśli nie można odczytać temperatury, ponawiamy tę samą kontrolę po 1 minucie.
+- Jeśli drugi odczyt również się nie powiedzie, wykonujemy jeszcze jedną próbę po kolejnej minucie. Są to maksymalnie **2 ponowienia** po pierwszym nieudanym odczycie.
+- Jeśli po obu ponowieniach nadal nie ma dostępnej temperatury, zgłaszamy błąd i **blokujemy udział tego termostatu w globalnym zapotrzebowaniu na ciepło**.
+- Opóźnienia przesuwają dalszy harmonogram diagnostyki o rzeczywisty czas oczekiwania.
+
+#### Niepowodzenie Mechanizmu A — bezpieczna komenda końcowa
+
+- Mechanizm A nadal wykonuje pierwsze wysłanie oraz maksymalnie 5 ponowień co minutę (łącznie maksymalnie 6 wysłań).
+- Po wyczerpaniu prób bez potwierdzenia oczekiwanej wartości zgłaszamy błąd, blokujemy udział termostatu w globalnym zapotrzebowaniu i nie uruchamiamy Mechanizmu B.
+- Dodatkowo wysyłamy do Aqary komendę ustawienia **5°C** jako próbę przejścia do bezpiecznego stanu.
+- Ta końcowa komenda 5°C jest wysyłana bez dalszego oczekiwania, ponawiania ani weryfikowania, czy Aqara ją przyjęła. Nie zmienia to zgłoszonego błędu ani blokady.
+
+#### Czas potwierdzenia komendy Aqary
+
+- Po wysłaniu komendy oczekujemy maksymalnie **5 sekund** na aktualizację stanu Aqary, zanim uznamy, że wartość nie została jeszcze potwierdzona i podejmiemy kolejne działanie zgodnie z Mechanizmem A.
+- Nadal wymaga decyzji, czy potwierdzenie ma oznaczać dokładną wartość 30°C/5°C, czy dopuszczamy tolerancję. Nie ustalono również osobnego kryterium potwierdzania wartości po końcowej, awaryjnej komendzie 5°C — ta komenda z założenia nie jest weryfikowana.
+
+#### Kasowanie błędu przy uruchomieniu i przeładowaniu
+
+Błąd jest kasowany w obu następujących sytuacjach:
+
+1. Przy uruchomieniu Home Assistanta / starcie integracji (boot).
+2. Przy ponownym załadowaniu (reload) wpisu integracji.
+
+Kasowanie błędu w tych sytuacjach jest bezwarunkowe i nie zależy od tego, czy w danej chwili istnieją warunki do rozpoczęcia grzania. Po skasowaniu błędu normalna logika regulatora samodzielnie ocenia aktualny stan, temperaturę i zapotrzebowanie. Ręczne przeładowanie integracji również powoduje więc odblokowanie termostatu.
+
+#### Zaktualizowana lista decyzji przed implementacją
+
+- [x] Co zrobić po wyczerpaniu dwóch ponowień odczytu temperatury — zgłosić błąd i zablokować grzanie danego termostatu.
+- [x] Co zrobić z Aqarą po błędzie Mechanizmu A — wysłać 5°C bez oczekiwania na potwierdzenie i bez weryfikacji skuteczności.
+- [x] Czas oczekiwania na aktualizację stanu Aqary po komendzie — maksymalnie 5 sekund.
+- [x] Kiedy kasować błąd — zarówno przy starcie integracji, jak i przy jej ponownym załadowaniu.
+- [ ] Czy wartość zadana Aqary ma być potwierdzana dokładnie (30°C/5°C), czy z tolerancją.
