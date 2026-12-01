@@ -16,3 +16,7 @@ TEMPERATURE_READ_RETRIES = 2
 
 # Expected temperature trend, expressed in degrees Celsius per 30 minutes.
 DEFAULT_EXPECTED_TREND = 0.3
+
+# Per-config-entry diagnostic logging.
+DEFAULT_LOG_LEVEL = "INFO"
+LOG_LEVELS = {"ERROR": 40, "WARNING": 30, "INFO": 20, "DEBUG": 10}
