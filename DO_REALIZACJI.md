@@ -196,3 +196,12 @@ Poniższe punkty uzupełniają wcześniejsze podsumowanie specyfikacji. Szczegó
 - Limit restartów B: obecnie **1 pełna sekwencja resetująca** na cykl diagnostyczny. Parametr jest wewnętrzny i może być zmieniony w przyszłości.
 - Trend obliczamy i porównujemy z dokładnością do **5 miejsc po przecinku**, bez wcześniejszego zaokrąglania wartości używanej w decyzjach.
 - Po kontroli grzania w 30. minucie, jeśli oba wymagane warunki są spełnione (trend 10–30 większy od trendu 0–10 oraz spełnia oczekiwany próg), diagnostyka kończy się sukcesem bez oczekiwania na kontrolę po 60 minutach.
+
+
+#### Uzupełnienie uzgodnień — błędy, bezpieczna wartość i kasowanie
+
+- Po pierwszym nieudanym odczycie temperatury kontrolę ponawiamy po 1 minucie, maksymalnie 2 razy. Jeśli nadal nie można odczytać temperatury, zgłaszamy błąd i blokujemy udział danego termostatu w globalnym zapotrzebowaniu na ciepło.
+- Po wyczerpaniu prób Mechanizmu A zgłaszamy błąd i blokujemy termostat; Mechanizm B nie startuje. Dodatkowo wysyłamy do Aqary 5°C, ale tej końcowej komendy nie weryfikujemy i nie ponawiamy.
+- Na aktualizację stanu Aqary po zwykłej komendzie czekamy maksymalnie 5 sekund.
+- Błąd kasujemy bezwarunkowo zarówno przy uruchomieniu Home Assistanta / starcie integracji, jak i przy ponownym załadowaniu wpisu integracji. Normalna logika regulatora później samodzielnie decyduje, czy grzanie ma wystartować.
+- **Pozostaje do ustalenia:** czy potwierdzenie wartości Aqary wymaga dokładnie 30°C/5°C, czy dopuszczamy tolerancję.
