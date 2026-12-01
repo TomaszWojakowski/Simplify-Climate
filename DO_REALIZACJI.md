@@ -18,6 +18,16 @@
 - [ ] Testy automatyczne z mockami Home Assistant/Aqary.
 - [ ] Testy na rzeczywistym Home Assistant oraz scenariusze restartu, reload i zmiany żądania.
 
+## Automatyczna obsługa zewnętrznego pomiaru temperatury zaworu
+
+- [x] Automatycznie wykrywać funkcję na podstawie encji powiązanych z tym samym urządzeniem co skonfigurowany zawór: `select` z opcjami `internal`/`external` oraz `number` `external_temperature_input`.
+- [x] Nie wymagać wyboru producenta ani dodatkowych pól konfiguracji; przy braku kompletu encji zachować standardowe sterowanie `climate`.
+- [x] Po wykryciu przełączać zawór na pomiar zewnętrzny i wysyłać aktualną temperaturę z już skonfigurowanego czujnika pomieszczenia.
+- [x] Aktualizować wejście zewnętrznej temperatury przy zmianach odczytu.
+- [x] Przy niedostępności źródłowego czujnika lub błędzie przekazania temperatury zgłaszać błąd i blokować grzanie; nie przełączać automatycznie na czujnik wewnętrzny.
+- [ ] Testy automatyczne wykrywania i obsługi zewnętrznego pomiaru.
+- [ ] Test na rzeczywistym zaworze Zigbee2MQTT i czujniku temperatury.
+
 ## Rozdzielenie temperatury zadanej i temperatury według planu
 
 > **Status: implementacja przygotowana na branchu `feature/planned-and-target-temperature`; oczekuje na weryfikację, scalenie i testy na Home Assistant.**
