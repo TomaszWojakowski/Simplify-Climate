@@ -70,7 +70,7 @@ Wszystkie trendy są wyrażane w tej samej jednostce: °C/30 min. Trend nie wyma
 | 90 min | Ostatnie 30 min (60–90) | Trend musi osiągnąć co najmniej 100% wartości oczekiwanej |
 | Każde kolejne 30 min | Ostatnie 30 min | Trend musi osiągnąć co najmniej 100% wartości oczekiwanej |
 
-W kontroli po 30 minutach porównujemy dwa różne przedziały: 10–30 min oraz 0–10 min. Ponieważ pomiar kontrolny następuje w 30. minucie, trend 10–30 jest liczony od temperatury zapamiętanej w 10. minucie, czyli za rzeczywisty czas około 20 minut. Od kontroli po 60 minutach zawsze analizujemy wyłącznie okres od poprzedniego pomiaru kontrolnego (zwykle 30 minut), a nie średni trend od początku grzania.
+W kontroli po 30 minutach porównujemy dwa różne przedziały: 10–30 min oraz 0–10 min. Ponieważ pomiar kontrolny następuje w 30. minucie, trend 10–30 jest liczony od temperatury zapamiętanej w 10. minucie, czyli za rzeczywisty czas około 20 minut. Jeśli po tej kontroli oba wymagane warunki są już spełnione — trend 10–30 jest większy od trendu początkowego oraz spełnia próg oczekiwanego trendu — diagnostyka kończy się sukcesem; nie czekamy na pomiary po 60 i 90 minutach. Od kontroli po 60 minutach (jeżeli diagnostyka nadal jest potrzebna) zawsze analizujemy wyłącznie okres od poprzedniego pomiaru kontrolnego (zwykle 30 minut), a nie średni trend od początku grzania.
 
 ### Wspólna konfiguracja oczekiwanego trendu
 
@@ -82,7 +82,7 @@ W kontroli po 30 minutach porównujemy dwa różne przedziały: 10–30 min oraz
 
 Trend temperatury jest wskaźnikiem pośrednim. Nasłonecznienie również może powodować wzrost temperatury; na obecnym etapie akceptujemy to ograniczenie i nie próbujemy rozpoznawać źródła wzrostu.
 
-Niedostępność bieżącej temperatury nie może być interpretowana jako trend zerowy ani jako niespełnienie progu. W takim przypadku kontrolę należy odroczyć i ponowić po uzyskaniu aktualnego pomiaru. Do obliczenia trendu wystarczą dwa pomiary: temperatura z poprzedniego punktu kontrolnego i temperatura bieżąca, wraz z rzeczywistymi znacznikami czasu.
+Niedostępność bieżącej temperatury nie może być interpretowana jako trend zerowy ani jako niespełnienie progu. Jeśli odczyt temperatury jest niemożliwy w zaplanowanym punkcie kontrolnym, tę samą kontrolę należy ponowić po 1 minucie. Jeśli odczyt nadal jest niemożliwy, należy ponowić ją jeszcze raz po kolejnej minucie. Liczba ponowień jest wewnętrznym parametrem integracji, domyślnie **2** (maksymalnie dwie próby ponowienia po pierwszej nieudanej kontroli). Każda taka próba przesuwa dalszy harmonogram diagnostyki o czas opóźnienia — nie należy pomijać kontroli ani traktować braku odczytu jako wartości temperatury. Sposób postępowania po wyczerpaniu tych dwóch ponowień wymaga osobnego rozstrzygnięcia przed implementacją. Do obliczenia trendu wystarczą dwa pomiary: temperatura z poprzedniego punktu kontrolnego i temperatura bieżąca, wraz z rzeczywistymi znacznikami czasu.
 
 Powyższe kryteria dotyczą rozpoczęcia i trwania grzania. Dla zakończenia grzania trzeba osobno zaprojektować wiarygodne kryteria. Bezwładność cieplna pomieszczenia oznacza, że temperatura może nie zacząć spadać przez dłuższy czas. Nie należy automatycznie przenosić kryteriów diagnostyki grzania na diagnostykę zatrzymania.
 
@@ -166,12 +166,12 @@ Poniższe ustalenia uzupełniają i w razie sprzeczności zastępują wcześniej
 
 Mechanizmy A i B nie mogą działać jednocześnie ani konkurować. Po każdej zmianie oczekiwanej wartości Aqary najpierw działa Mechanizm A:
 
-- Weryfikacja wartości zadanej odbywa się w pierwszych 10 minutach od wysłania polecenia.
-- W tym oknie można wykonać maksymalnie 5 prób.
-- Przy niezgodnej wartości ponawiana jest ta sama, właściwa komenda (30°C dla żądania grzania albo 5°C dla braku żądania). Nie wykonuje się sekwencji przeciwnej wartości.
-- Po potwierdzeniu właściwej wartości Mechanizm A kończy działanie i dopiero wtedy rozpoczyna się Mechanizm B.
-- Jeśli po maksymalnie 5 próbach lub upływie 10 minut wartość nie zostanie potwierdzona, zgłaszany jest błąd i cały proces monitorowania zostaje przerwany. Mechanizm B nie startuje.
-- Dokładne odstępy między próbami pozostają do ustalenia w implementacji.
+- Weryfikacja wartości zadanej rozpoczyna się po wysłaniu pierwszej komendy.
+- Jeśli wartość jest niezgodna, ponawiana jest dokładnie ta sama, aktualnie oczekiwana komenda (30°C dla żądania grzania albo 5°C dla braku żądania) co 1 minutę.
+- Limit wynosi **5 ponowień**, a nie 5 wysłań łącznie. Oznacza to maksymalnie **6 wysłań: pierwszą komendę oraz 5 ponowień**.
+- Ponowienia mieszczą się w oknie pierwszych 10 minut od pierwszego wysłania. Po potwierdzeniu właściwej wartości Mechanizm A kończy działanie i dopiero wtedy rozpoczyna się Mechanizm B.
+- Jeśli po wykorzystaniu 5 ponowień lub po upływie 10 minut wartość nie zostanie potwierdzona, zgłaszany jest błąd i cały proces monitorowania zostaje przerwany. Mechanizm B nie startuje.
+- Mechanizm A nie wykonuje resetu Aqary ani przełączenia na przeciwną wartość. Jego jedynym działaniem naprawczym jest ponowienie tej samej oczekiwanej komendy.
 
 ### Mechanizm B podczas grzania — restart pełnej sekwencji
 
@@ -194,7 +194,7 @@ Diagnostyka po zatrzymaniu grzania obejmuje wyłącznie dwie kontrole:
 | 10 min | 0–10 min | Obliczenie i zapamiętanie trendu początkowego; bez oceny skuteczności |
 | 30 min | 10–30 min | Trend musi być mniejszy niż trend z okresu 0–10 min |
 
-Jeżeli po 30 minutach trend z przedziału 10–30 min nie jest mniejszy od trendu początkowego, wykonywany jest reset Aqary. Po przywróceniu i potwierdzeniu oczekiwanej wartości cała sekwencja po wyłączeniu zaczyna się od początku: nowe okno 0–10 min i ponowna kontrola 10–30 min. Nie wolno kontynuować poprzednich okien pomiarowych.
+Jeżeli po 30 minutach trend z przedziału 10–30 min nie jest mniejszy od trendu początkowego, ale jednocześnie nie przekracza oczekiwanego trendu grzania (domyślnie 0,3°C/30 min), diagnostyka kończy się od razu bez błędu — nie czekamy na kolejne pomiary i nie wykonujemy resetu. Jeżeli trend przekracza próg oczekiwanego trendu grzania, zgłaszany jest błąd. W pozostałym przypadku, gdy warunek spadku nie jest spełniony, a reguła progu nie rozstrzyga wyniku, wykonywany jest reset Aqary. Po przywróceniu i potwierdzeniu oczekiwanej wartości cała sekwencja po wyłączeniu zaczyna się od początku: nowe okno 0–10 min i ponowna kontrola 10–30 min. Nie wolno kontynuować poprzednich okien pomiarowych.
 
 Liczba restartów jest taka sama jak dla diagnostyki grzania i korzysta z tego samego wewnętrznego parametru (domyślnie 1, bez pola w konfiguracji użytkownika).
 
@@ -257,6 +257,7 @@ Te zasady są nadrzędne wobec wcześniejszych opisów opartych na próbkowaniu 
 - Po wyłączeniu grzania obowiązuje ta sama metoda: pomiar początkowy w chwili 0, obliczenie i zapamiętanie trendu początkowego w chwili 10, a w chwili 30 obliczenie trendu od pomiaru z 10. minuty i porównanie obu trendów.
 - Do wzoru zawsze używać rzeczywistej różnicy znaczników czasu, a nie nominalnego czasu z harmonogramu. Dzięki temu opóźnienie lub kolejkowanie zadań nie zafałszuje szybkości zmian temperatury.
 - W przeliczeniu na wspólną jednostkę: trend = (temperatura bieżąca − temperatura poprzednia) × 30 min / rzeczywisty czas między pomiarami.
+- Wartość trendu obliczać i porównywać z dokładnością do **5 miejsc po przecinku**. Nie zaokrąglać wcześniej wartości używanej do porównań; zaokrąglenie prezentacyjne nie może wpływać na decyzję diagnostyczną.
 - Do obliczenia wystarczą temperatura poprzednia, temperatura bieżąca oraz rzeczywiste czasy ich pomiaru. Nie jest wymagane cykliczne próbkowanie co minutę ani przechowywanie historii próbek.
 
 #### Mechanizm A — częstotliwość prób
@@ -274,3 +275,14 @@ Te zasady są nadrzędne wobec wcześniejszych opisów opartych na próbkowaniu 
 - Akcja Boost zawsze najpierw kasuje błąd, niezależnie od tego, czy w danym momencie powinno rozpocząć się grzanie. Dopiero po skasowaniu błędu sprawdzane są warunki uruchomienia grzania. Brak warunków do startu nie może uniemożliwić skasowania błędu.
 - Kasowanie błędu i rozpoczęcie grzania są rozdzielone: po skasowaniu błąd znika, a normalny regulator sam decyduje, czy istnieje zapotrzebowanie na ciepło.
 - Przy uruchomieniu (boot) integracji błąd jest zawsze czyszczony, niezależnie od tego, czy aktualny stan i temperatura oznaczają, że grzanie powinno wystartować. Po wyczyszczeniu błędu normalna logika regulatora niezależnie ustala, czy uruchomić grzanie.
+
+
+### Najnowsze doprecyzowania — limity, brak odczytu i precyzja trendu
+
+Te ustalenia uzupełniają wcześniejszą specyfikację i są nadrzędne wobec sprzecznych, starszych zapisów:
+
+- **Mechanizm A:** pierwsze wysłanie komendy oraz maksymalnie 5 ponowień. Ponowienia co 1 minutę. Łącznie maksymalnie 6 wysłań. Nie wykonuje się resetu ani zmiany na przeciwną wartość — sprawdzamy wyłącznie, czy Aqara skutecznie przyjęła oczekiwaną wartość. Po wyczerpaniu ponowień / limitu czasu zgłaszany jest błąd i Mechanizm B nie startuje.
+- **Mechanizm B po wyłączeniu:** jeśli po 30 minutach odczyt trendu spełnia oba warunki (trend 10–30 min jest mniejszy od trendu 0–10 min oraz nie przekracza progu oczekiwanego trendu grzania), diagnostyka kończy się od razu. Nie wykonuje się dodatkowych pomiarów ani resetu.
+- **Brak odczytu temperatury:** daną kontrolę ponawiamy po minucie; jeśli odczyt nadal jest niemożliwy, ponawiamy ją jeszcze raz po kolejnej minucie. Liczba ponowień jest wewnętrznym parametrem, domyślnie 2. Opóźnienie przesuwa kolejne punkty diagnostyki o rzeczywisty czas oczekiwania. Po wyczerpaniu tych prób zachowanie wymaga doprecyzowania przed implementacją.
+- **Restart Mechanizmu B:** na obecnym etapie przyjmujemy jeden restart — jedną pełną sekwencję resetującą i ponowne rozpoczęcie diagnostyki od początku. Parametr pozostaje wewnętrzny i może być zmieniony w przyszłości.
+- **Precyzja:** obliczenia i porównania trendu wykonujemy z dokładnością do 5 miejsc po przecinku. Nie zaokrąglamy wartości przed porównaniem.
