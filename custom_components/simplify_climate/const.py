@@ -14,6 +14,10 @@ AQARA_RECOVERY_PULSE_SECONDS = 7
 AQARA_MAX_RECOVERY_RESTARTS = 1
 TEMPERATURE_READ_RETRIES = 2
 
+# Required-sensor startup initialization: immediate attempt + ten one-minute retries.
+INITIALIZATION_RETRIES = 10
+INITIALIZATION_RETRY_INTERVAL_SECONDS = 60
+
 # Expected temperature trend, expressed in degrees Celsius per 30 minutes.
 DEFAULT_EXPECTED_TREND = 0.3
 
