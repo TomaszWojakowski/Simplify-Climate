@@ -197,24 +197,42 @@ class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
             "heating_enabled_entity",
             self.config_entry.data.get("heating_enabled_entity"),
         )
+
         schema = {
-                vol.Optional(
-                    "heating_check_enabled",
-                    default=self.config_entry.options.get(
-                        "heating_check_enabled", DEFAULT_HEATING_CHECK_ENABLED
-                    ),
-                ): bool,
-                vol.Optional(
-                    "global_heating_entity",
-                    default=current_global_heating_entity,
-                ): selector({"entity": {"domain": "binary_sensor"}}),
-                vol.Optional("log_level", default=self.config_entry.options.get("log_level", DEFAULT_LOG_LEVEL)): selector({"select": {"options": [{"value": "ERROR", "label": "ERROR"}, {"value": "WARNING", "label": "WARNING"}, {"value": "INFO", "label": "INFO"}, {"value": "DEBUG", "label": "DEBUG"}], "mode": "dropdown"}}),
+            vol.Optional(
+                "heating_check_enabled",
+                default=self.config_entry.options.get(
+                    "heating_check_enabled", DEFAULT_HEATING_CHECK_ENABLED
+                ),
+            ): bool,
+            vol.Optional(
+                "global_heating_entity",
+                default=current_global_heating_entity,
+            ): selector({"entity": {"domain": "binary_sensor"}}),
+            vol.Optional(
+                "log_level",
+                default=self.config_entry.options.get("log_level", DEFAULT_LOG_LEVEL),
+            ): selector({
+                "select": {
+                    "options": [
+                        {"value": "ERROR", "label": "ERROR"},
+                        {"value": "WARNING", "label": "WARNING"},
+                        {"value": "INFO", "label": "INFO"},
+                        {"value": "DEBUG", "label": "DEBUG"},
+                    ],
+                    "mode": "dropdown",
+                }
+            }),
+        }
+
         if current_heating_enabled_entity:
             schema[vol.Optional(
-                "heating_enabled_entity", default=current_heating_enabled_entity
+                "heating_enabled_entity",
+                default=current_heating_enabled_entity,
             )] = selector({"entity": {"domain": "input_boolean"}})
         else:
             schema[vol.Optional("heating_enabled_entity")] = selector(
                 {"entity": {"domain": "input_boolean"}}
             )
+
         return vol.Schema(schema)
