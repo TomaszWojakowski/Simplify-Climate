@@ -94,11 +94,32 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
 
         if registered_entity_id:
             if registered_entity_id != target_entity_id:
-                entity_registry.async_update_entity(
-                    registered_entity_id,
-                    new_entity_id=target_entity_id,
-                )
+                target_entry = entity_registry.async_get(target_entity_id)
+                if target_entry is None or target_entry.unique_id == entity.unique_id:
+                    entity_registry.async_update_entity(
+                        registered_entity_id,
+                        new_entity_id=target_entity_id,
+                    )
+                else:
+                    entry_logger.warning(
+                        "Nie można zmienić entity_id %s na %s dla unique_id=%s, "
+                        "ponieważ ten identyfikator jest już zajęty przez unique_id=%s. "
+                        "Pozostawiam dotychczasowy entity_id %s.",
+                        registered_entity_id,
+                        target_entity_id,
+                        entity.unique_id,
+                        target_entry.unique_id,
+                        registered_entity_id,
+                    )
         else:
+            target_entry = entity_registry.async_get(target_entity_id)
+            if target_entry is not None and target_entry.unique_id != entity.unique_id:
+                entry_logger.warning(
+                    "Docelowy entity_id %s jest już zajęty przez unique_id=%s. "
+                    "Rejestruję encję z automatycznie dobranym identyfikatorem.",
+                    target_entity_id,
+                    target_entry.unique_id,
+                )
             entity_registry.async_get_or_create(
                 "climate",
                 DOMAIN,
