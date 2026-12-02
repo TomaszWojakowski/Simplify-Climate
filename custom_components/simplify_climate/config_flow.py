@@ -198,7 +198,6 @@ class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
             self.config_entry.data.get("heating_enabled_entity"),
         )
         schema = {
-            {
                 vol.Optional(
                     "heating_check_enabled",
                     default=self.config_entry.options.get(
@@ -210,7 +209,6 @@ class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
                     default=current_global_heating_entity,
                 ): selector({"entity": {"domain": "binary_sensor"}}),
                 vol.Optional("log_level", default=self.config_entry.options.get("log_level", DEFAULT_LOG_LEVEL)): selector({"select": {"options": [{"value": "ERROR", "label": "ERROR"}, {"value": "WARNING", "label": "WARNING"}, {"value": "INFO", "label": "INFO"}, {"value": "DEBUG", "label": "DEBUG"}], "mode": "dropdown"}}),
-            }
         if current_heating_enabled_entity:
             schema[vol.Optional(
                 "heating_enabled_entity", default=current_heating_enabled_entity
