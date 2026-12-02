@@ -117,7 +117,6 @@ Usunąć z kodu wszystkie zależności wskazujące na konkretną, prywatną inst
 
 **Wynik przeglądu:** repozytorium zawiera dokument `DO_REALIZACJI.md`, ale nie zawiera osobnego README ani przykładów konfiguracji YAML. W kodzie i dokumentacji nie znaleziono prywatnych adresów IP, nazw hostów, lokalnych ścieżek, danych uwierzytelniających ani stałych identyfikatorów encji globalnego zapotrzebowania. Referencje do encji wybieranych w formularzu pozostają celowe.
 
-
 ## Monitoring i odzyskiwanie reakcji termostatu zewnętrznego (Aqara)
 
 > **Status:** poprawki implementacyjne naniesione na branch `feature/aqara-monitoring-recovery`. Szczegółowa, aktualna specyfikacja, status oraz plan testów znajdują się w [docs/aqara-monitoring-recovery.md](docs/aqara-monitoring-recovery.md).
@@ -133,3 +132,41 @@ Usunąć z kodu wszystkie zależności wskazujące na konkretną, prywatną inst
 - [ ] Testy automatyczne.
 - [ ] Testy na rzeczywistym Home Assistant.
 
+## Oddzielenie logiki regulacji od urządzenia wykonawczego (wirtualne i beztermostatowe pomieszczenia)
+
+> **Status: pomysł zapisany do przyszłej realizacji. Nie rozpoczęto implementacji. Zadanie będzie realizowane osobno, na nowym branchu, po ustaleniu szczegółów architektury.**
+
+### Cel
+
+Umożliwić utworzenie wpisu Simplify Climate dla pomieszczenia, w którym nie ma zewnętrznej encji `climate` (np. schody). Simplify Climate ma samodzielnie obliczać zapotrzebowanie na grzanie i sterować wskazanym wykonawcą, zamiast wymagać fizycznego termostatu Aqara lub innego urządzenia typu climate.
+
+### Założenie architektoniczne
+
+Oddzielić wspólną logikę regulatora od sposobu komunikacji z urządzeniem wykonawczym. Logika regulacji powinna działać niezależnie od tego, czy polecenia są przekazywane do zewnętrznej encji climate, prostego przełącznika, czy też nie ma żadnego wykonawcy.
+
+Rozważyć obsługę trzech wariantów wpisu:
+
+1. **Zewnętrzna encja climate** – dotychczasowy sposób działania, w tym obsługa Aqara i jej diagnostyka. Istniejące konfiguracje muszą zachować dotychczasowe działanie i identyfikatory encji.
+2. **Prosty wykonawca przełącznikowy** – wpis bez zewnętrznej encji climate, sterujący wskazaną encją przełącznika, np. `input_boolean`, przez `turn_on` i `turn_off`. Simplify Climate samodzielnie podejmuje decyzję o rozpoczęciu i zakończeniu grzania.
+3. **Brak wykonawcy** – opcjonalny wariant monitorujący, w którym integracja oblicza i udostępnia stan regulacji, ale nie steruje urządzeniem.
+
+### Wymagania do zaprojektowania i realizacji
+
+- [ ] Rozdzielić logikę regulacji (temperatura zadana i planowana, histereza, globalne zapotrzebowanie, obsługa okna i stan grzania) od adaptera komunikującego się z wykonawcą.
+- [ ] Umożliwić konfigurację pomieszczenia bez zewnętrznej encji `climate`; czujnik temperatury pomieszczenia nadal pozostaje wymaganym źródłem pomiaru.
+- [ ] Dodać wybór rodzaju wykonawcy i walidację wymaganych pól zależnie od wybranego wariantu.
+- [ ] Dla wykonawcy przełącznikowego sterować wskazaną encją przez włączenie/wyłączenie, z uwzględnieniem dostępności encji i bez zbędnego powtarzania poleceń.
+- [ ] Zachować wspólne zasady regulacji dla wszystkich wariantów, tak aby nie powstawały dwa niezależne regulatory temperatury.
+- [ ] Ograniczyć diagnostykę specyficzną dla Aqary do wariantu korzystającego z zewnętrznej encji climate; nie uruchamiać jej dla prostego przełącznika ani wariantu bez wykonawcy.
+- [ ] Określić, które encje climate, sensory i atrybuty są udostępniane w każdym wariancie oraz zachować spójne znaczenie ich stanów.
+- [ ] Zachować kompatybilność wsteczną istniejących wpisów i nie wymagać ich ponownej konfiguracji.
+- [ ] Przygotować testy automatyczne dla wszystkich wariantów, w tym restartu, reload, niedostępności czujnika i wykonawcy oraz zmian trybu/temperatury.
+- [ ] Opisać konfigurację i różnice między wariantami w dokumentacji.
+
+### Ważne ograniczenie projektowe
+
+Nie wykorzystywać `generic_thermostat` jako pośredniego wykonawcy dla Simplify Climate. Jest on samodzielnym regulatorem z własną nastawą i histerezą, więc połączenie go z drugim regulatorem mogłoby prowadzić do dwóch niezależnych mechanizmów podejmujących decyzję o grzaniu. W wariancie wirtualnym wykonawcą powinien być prosty przełącznik, a decyzje regulacyjne powinny należeć do Simplify Climate.
+
+### Zakres poza bieżącymi pracami
+
+Na obecnym etapie nie zmieniać konfiguracji ani działania istniejących wpisów. Wpis dla schodów nadal może być oznaczany jako niepoprawny, dopóki nie zostanie zaprojektowana i wdrożona obsługa wpisów bez zewnętrznej encji climate.
