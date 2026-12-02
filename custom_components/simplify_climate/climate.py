@@ -270,6 +270,19 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
     
     async def async_set_hvac_mode(self, hvac_mode):
         if hvac_mode is not None and hvac_mode in self._hvac_modes:
+            # Explicitly turning a failed thermostat back on acknowledges the
+            # latched error, just like Boost. The normal controller then decides
+            # whether heating is actually required.
+            if (
+                hvac_mode == "heat"
+                and self._hvac_mode == "off"
+                and self._heating_error_active
+            ):
+                self._logger.info(
+                    "Ręczne włączenie %s: kasuję zatrzaśnięty błąd ogrzewania",
+                    self.entity_id,
+                )
+                self._clear_heating_error()
             self._hvac_mode = hvac_mode
             self.validate_and_write_to_ha()
 
@@ -805,6 +818,14 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 self._logger.debug("Mechanizm A: próba %s/%s, cel %.1f°C, tryb monitoringu=%s", attempt + 1, AQARA_COMMAND_ATTEMPTS, target, monitor_mode)
                 if generation != self._aqara_generation or self._heating_error_active:
                     return
+                if monitor_mode and not self._monitor_operation_is_current(monitor_mode):
+                    self._logger.info(
+                        "Mechanizm A: operacja %s dla %s przestała być aktualna; kończę monitoring",
+                        monitor_mode,
+                        self.entity_id,
+                    )
+                    self._finish_thermal_monitor()
+                    return
                 try:
                     sent = await self._async_send_aqara(target, generation)
                     if not sent:
@@ -881,14 +902,47 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         def _run_monitor_check(now):
             if generation != self._aqara_generation or self._heating_error_active:
                 return
+            if self._monitor_mode is None or not self._monitor_operation_is_current(self._monitor_mode):
+                self._logger.info(
+                    "Mechanizm B: operacja monitorowana dla %s przestała być aktualna przed punktem kontrolnym",
+                    self.entity_id,
+                )
+                self._finish_thermal_monitor()
+                return
             self.hass.async_create_task(method(generation))
 
         self._monitor_timer_unsub = async_call_later(
             self.hass, delay, _run_monitor_check
         )
 
+    def _monitor_operation_is_current(self, mode: str) -> bool:
+        """Return whether the operation being monitored is still requested."""
+        if self._monitor_mode != mode or self._heating_error_active:
+            return False
+        if mode == "heating":
+            return (
+                self._hvac_mode == "heat"
+                and self._hvac_action == "heating"
+                and self._aqara_expected == 30.0
+                and not self._window_open
+            )
+        if mode == "cooling":
+            return (
+                self._hvac_mode == "heat"
+                and self._hvac_action != "heating"
+                and self._aqara_expected == 5.0
+            )
+        return False
+
     async def _async_monitor_temperature(self, generation: int, retry_method):
         if generation != self._aqara_generation or self._heating_error_active:
+            return None
+        if self._monitor_mode is None or not self._monitor_operation_is_current(self._monitor_mode):
+            self._logger.info(
+                "Mechanizm B: operacja monitorowana dla %s nie jest już aktualna; kończę monitoring",
+                self.entity_id,
+            )
+            self._finish_thermal_monitor()
             return None
         value = self._current_temperature
         if value is not None:
@@ -1016,6 +1070,13 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                 return
             await asyncio.sleep(AQARA_RECOVERY_PULSE_SECONDS)
             if generation != self._aqara_generation or self._heating_error_active:
+                return
+            if self._monitor_mode is None or not self._monitor_operation_is_current(self._monitor_mode):
+                self._logger.info(
+                    "Odzyskiwanie Aqary przerwane dla %s: monitorowana operacja nie jest już aktualna",
+                    self.entity_id,
+                )
+                self._finish_thermal_monitor()
                 return
             target = 30.0 if self._hvac_action == "heating" and self._hvac_mode == "heat" else 5.0
             self._logger.debug("Odzyskiwanie Aqary: po impulsie aktualny stan regulatora wymaga %.1f°C", target)
