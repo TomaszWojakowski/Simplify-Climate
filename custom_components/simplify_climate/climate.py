@@ -811,8 +811,15 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     def _aqara_matches(self, target: float) -> bool:
         state = self.hass.states.get(self._external_climate)
-        if state is None or state.state != "heat":
+        if state is None:
             return False
+
+        # Aqara reports the idle/safe 5°C setpoint with HVAC state "off";
+        # the active 30°C heating setpoint must be reported with state "heat".
+        expected_state = "heat" if isclose(target, 30.0, abs_tol=0.001) else "off"
+        if state.state != expected_state:
+            return False
+
         actual = self._parse_sensor_state(state.attributes.get("temperature"))
         return actual is not None and abs(actual - target) <= AQARA_TARGET_TOLERANCE
 
