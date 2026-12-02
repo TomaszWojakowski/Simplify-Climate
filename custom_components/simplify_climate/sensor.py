@@ -11,9 +11,8 @@ from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorStateClass,
 )
-from homeassistant.helpers.dispatcher import (
-    async_dispatcher_connect,
-)
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.core import callback
 from math import isclose
@@ -69,46 +68,86 @@ class ClimateHeatingEntity(SensorEntity):
         self._value = None
         self._new_native_value = None
         self._unsub = None
+        self._unsub_retry = None
+        self._unsub_delayed_save = None
+        self._is_added = False
         self.should_poll = False
         # self._attr_should_poll = False  # jeśli nie pollujesz
         # self._attr_force_update = True  # wymusza zapis w Recorderze nawet jeśli wartość się nie zmieni
 
     async def async_added_to_hass(self) -> None:
-        """Subskrybuj sygnał od klimatu — climate powinien wysyłać async_dispatcher_send przy aktualizacji."""
-        # sygnał unikatowy dla danego klimatu
+        """Subscribe to updates from the configured climate entity."""
+        self._is_added = True
         signal = self._external_climate + "update_signal"
         self._unsub = async_dispatcher_connect(self.hass, signal, self._handle_update)
-
         self._simplify_climate = self._find_simplify_climate_entity()
-        # jeśli nie znaleziono, ustaw retry co np. 5 sekund
-        if not self._simplify_climate:
-            self.hass.loop.call_later(5, self._retry_find_simplify_climate_entity)
+        if self._simplify_climate is None:
+            self._schedule_entity_discovery_retry()
 
     async def async_will_remove_from_hass(self) -> None:
-        if self._unsub:
-            self._unsub()
-            self._unsub = None
+        """Cancel subscriptions and pending callbacks before entity removal."""
+        self._is_added = False
+        for unsub_attr in ("_unsub", "_unsub_retry", "_unsub_delayed_save"):
+            unsub = getattr(self, unsub_attr)
+            if callable(unsub):
+                unsub()
+                setattr(self, unsub_attr, None)
+        self._new_native_value = None
 
     @callback
-    async def _handle_update(self):
-        new_native_value = self._calc_native_value()
-        try:
-            if new_native_value is None and self._value is None:
-                return
-            if new_native_value is not None and self._value is not None and isclose(self._value, new_native_value, abs_tol=0.01):
-                return
-        except Exception as e:
-            self._info = str(e)
-            self._value = new_native_value
-            self.async_write_ha_state()
-        self.async_write_ha_state()
-        self._new_native_value = new_native_value
-        self.hass.loop.call_later(1, self.delayed_save)
+    def _handle_update(self):
+        """Handle dispatcher updates synchronously while the entity is loaded."""
+        if not self._is_added or self.hass is None:
+            return
 
-    def delayed_save(self):
+        new_native_value = self._calc_native_value()
+        if new_native_value is None and self._value is None:
+            return
+        if (
+            new_native_value is not None
+            and self._value is not None
+            and isclose(self._value, new_native_value, abs_tol=0.01)
+        ):
+            return
+
+        self._new_native_value = new_native_value
+        self.async_write_ha_state()
+        if callable(self._unsub_delayed_save):
+            self._unsub_delayed_save()
+        self._unsub_delayed_save = async_call_later(
+            self.hass, 1, self._delayed_save
+        )
+
+    @callback
+    def _delayed_save(self, now):
+        """Apply the debounced value if the entity is still loaded."""
+        self._unsub_delayed_save = None
+        if not self._is_added or self.hass is None:
+            return
         self._value = self._new_native_value
         self._new_native_value = None
         self.async_write_ha_state()
+
+    def _schedule_entity_discovery_retry(self):
+        """Retry finding the target climate entity while this sensor is loaded."""
+        if not self._is_added or self.hass is None:
+            return
+        if callable(self._unsub_retry):
+            self._unsub_retry()
+        self._unsub_retry = async_call_later(
+            self.hass, 5, self._retry_find_simplify_climate_entity
+        )
+
+    @callback
+    def _retry_find_simplify_climate_entity(self, now):
+        self._unsub_retry = None
+        if not self._is_added or self.hass is None:
+            return
+        self._simplify_climate = self._find_simplify_climate_entity()
+        if self._simplify_climate is None:
+            self._schedule_entity_discovery_retry()
+        else:
+            self._handle_update()
 
     @property
     def extra_state_attributes(self):
@@ -202,8 +241,3 @@ class ClimateHeatingEntity(SensorEntity):
             pass
         return None
 
-    def _retry_find_other_entity(self):
-        self._simplify_climate = self._find_simplify_climate_entity()
-        if not self._simplify_climate:
-            # jeśli nadal nie znaleziono, możesz spróbować ponownie
-            self.hass.loop.call_later(5, self._retry_find_other_entity)
