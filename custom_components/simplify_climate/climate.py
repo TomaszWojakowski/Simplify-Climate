@@ -979,9 +979,17 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return float(value)
         if self._monitor_read_retries < TEMPERATURE_READ_RETRIES:
             self._monitor_read_retries += 1
+            self._append_monitor_log(
+                f"{self._monitor_elapsed_minutes()} minuta - brak odczytu temperatury; "
+                f"ponowienie {self._monitor_read_retries}/{TEMPERATURE_READ_RETRIES} za 1 minutę"
+            )
             self._logger.warning("Mechanizm B: brak temperatury dla %s; ponowienie %s/%s za 60 s", self.entity_id, self._monitor_read_retries, TEMPERATURE_READ_RETRIES)
             self._schedule_monitor_check(60, retry_method, generation)
             return None
+        self._append_monitor_log(
+            f"{self._monitor_elapsed_minutes()} minuta - błąd: brak odczytu temperatury po "
+            f"{TEMPERATURE_READ_RETRIES} ponowieniach"
+        )
         await self._async_fail_monitor(f"Brak odczytu temperatury po {TEMPERATURE_READ_RETRIES} ponowieniach")
         return None
 
@@ -1094,8 +1102,9 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     def _finish_thermal_monitor(self):
         if self._monitor_mode is not None:
-            mode_label = "grzanie" if self._monitor_mode == "heating" else "zaprzestanie grzania"
-            self._append_monitor_log(f"Koniec monitoringu reakcji termicznej: {mode_label}")
+            if self._monitor_started_at is not None:
+                mode_label = "grzanie" if self._monitor_mode == "heating" else "zaprzestanie grzania"
+                self._append_monitor_log(f"Koniec monitoringu reakcji termicznej: {mode_label}")
             self._logger.info("Mechanizm B: diagnostyka zakończona dla %s", self.entity_id)
         if callable(self._monitor_timer_unsub):
             self._monitor_timer_unsub()
@@ -1106,6 +1115,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._monitor_previous_time = None
         self._monitor_initial_trend = None
         self._monitor_read_retries = 0
+        self._monitor_started_at = None
 
     async def _recover_aqara(self, generation: int, no_error_after_limit: bool = False):
         if generation != self._aqara_generation or self._heating_error_active:
