@@ -12,7 +12,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.core import callback
 from math import isclose
@@ -25,24 +25,30 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     global_heating_entity = config_entry.options.get(
         "global_heating_entity", data.get("global_heating_entity")
     )
+    heating_enabled_entity = config_entry.options.get(
+        "heating_enabled_entity", data.get("heating_enabled_entity")
+    )
 
     # Tworzymy encję z parametrami
     heating_entity = ClimateHeatingEntity(
         name=name,
         climate_entity=climate_entity,
         global_heating_entity=global_heating_entity,
+        heating_enabled_entity=heating_enabled_entity,
         sensor_type="heating"
     )
     valve_open_entity = ClimateHeatingEntity(
         name=name,
         climate_entity=climate_entity,
         global_heating_entity=global_heating_entity,
+        heating_enabled_entity=heating_enabled_entity,
         sensor_type="valve open"
     )
     eco_heating_entity = ClimateHeatingEntity(
         name=name,
         climate_entity=climate_entity,
         global_heating_entity=global_heating_entity,
+        heating_enabled_entity=heating_enabled_entity,
         sensor_type="eco heating"
     )
     async_add_entities([heating_entity, valve_open_entity, eco_heating_entity])
@@ -53,11 +59,14 @@ class ClimateHeatingEntity(SensorEntity):
         name: str,
         climate_entity: str,
         global_heating_entity: str | None,
+        heating_enabled_entity: str | None,
         sensor_type: str,
     ):
         self._sensor_type = sensor_type.lower().replace(' ', '_')
         self._external_climate = climate_entity
         self._global_heating_entity = global_heating_entity
+        self._heating_enabled_entity = heating_enabled_entity
+        self._unsub_heating_enabled = None
         self._simplify_climate = None
         self._attr_name = name + " " + sensor_type
         self._attr_unique_id = f"simplify_climate_heating_{self._attr_name.lower().replace(' ', '_')}"
@@ -80,6 +89,12 @@ class ClimateHeatingEntity(SensorEntity):
         self._is_added = True
         signal = self._external_climate + "update_signal"
         self._unsub = async_dispatcher_connect(self.hass, signal, self._handle_update)
+        if self._sensor_type == "heating" and self._heating_enabled_entity:
+            self._unsub_heating_enabled = async_track_state_change_event(
+                self.hass,
+                [self._heating_enabled_entity],
+                self._handle_heating_enabled_event,
+            )
         self._simplify_climate = self._find_simplify_climate_entity()
         if self._simplify_climate is None:
             self._schedule_entity_discovery_retry()
@@ -87,12 +102,22 @@ class ClimateHeatingEntity(SensorEntity):
     async def async_will_remove_from_hass(self) -> None:
         """Cancel subscriptions and pending callbacks before entity removal."""
         self._is_added = False
-        for unsub_attr in ("_unsub", "_unsub_retry", "_unsub_delayed_save"):
+        for unsub_attr in (
+            "_unsub",
+            "_unsub_retry",
+            "_unsub_delayed_save",
+            "_unsub_heating_enabled",
+        ):
             unsub = getattr(self, unsub_attr)
             if callable(unsub):
                 unsub()
                 setattr(self, unsub_attr, None)
         self._new_native_value = None
+
+    @callback
+    def _handle_heating_enabled_event(self, event):
+        """Recalculate heating when the optional master switch changes."""
+        self._handle_update()
 
     @callback
     def _handle_update(self):
@@ -157,6 +182,24 @@ class ClimateHeatingEntity(SensorEntity):
             "global_heating_entity": self._global_heating_entity,
         }
 
+    def _heating_enabled(self):
+        """Return the optional master heating switch state.
+
+        None means the entity is not configured or is unavailable; in that
+        case the sensor keeps its previous behavior for compatibility.
+        """
+        if not self._heating_enabled_entity:
+            return None
+
+        switch = self.hass.states.get(self._heating_enabled_entity)
+        if switch is None or switch.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return None
+        if switch.state == "on":
+            return True
+        if switch.state == "off":
+            return False
+        return None
+
     def _main_heating(self):
         """Return the configured global heating-demand state."""
         if self._global_heating_entity is None:
@@ -203,6 +246,8 @@ class ClimateHeatingEntity(SensorEntity):
 
             if self._sensor_type == "heating":
                 if hvac != "heating":
+                    return 0
+                if self._heating_enabled() is False:
                     return 0
                 return None if temp is None else round(float(temp), 2)
             elif self._sensor_type == "valve_open":
