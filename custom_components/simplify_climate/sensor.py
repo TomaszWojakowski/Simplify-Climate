@@ -97,7 +97,7 @@ class ClimateHeatingEntity(SensorEntity):
     @callback
     def _handle_update(self):
         """Handle dispatcher updates synchronously while the entity is loaded."""
-        if not self._is_added or self.hass is None:
+        if not self._is_added:
             return
 
         new_native_value = self._calc_native_value()
@@ -122,7 +122,7 @@ class ClimateHeatingEntity(SensorEntity):
     def _delayed_save(self, now):
         """Apply the debounced value if the entity is still loaded."""
         self._unsub_delayed_save = None
-        if not self._is_added or self.hass is None:
+        if not self._is_added:
             return
         self._value = self._new_native_value
         self._new_native_value = None
@@ -130,7 +130,7 @@ class ClimateHeatingEntity(SensorEntity):
 
     def _schedule_entity_discovery_retry(self):
         """Retry finding the target climate entity while this sensor is loaded."""
-        if not self._is_added or self.hass is None:
+        if not self._is_added:
             return
         if callable(self._unsub_retry):
             self._unsub_retry()
@@ -141,7 +141,7 @@ class ClimateHeatingEntity(SensorEntity):
     @callback
     def _retry_find_simplify_climate_entity(self, now):
         self._unsub_retry = None
-        if not self._is_added or self.hass is None:
+        if not self._is_added:
             return
         self._simplify_climate = self._find_simplify_climate_entity()
         if self._simplify_climate is None:
