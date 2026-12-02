@@ -82,6 +82,12 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     if base_object_id.endswith("_urzadzenie"):
         base_object_id = base_object_id[: -len("_urzadzenie")]
 
+    # Pomijamy techniczny człon "_virtual" w nazwach encji źródłowych.
+    # Dotyczy to zarówno encji temperatury zadanej, jak i encji planowanej.
+    base_object_id = "_".join(
+        part for part in base_object_id.split("_") if part != "virtual"
+    )
+
     entity_registry = er.async_get(hass)
     for entity, object_id in (
         (climate, base_object_id),
