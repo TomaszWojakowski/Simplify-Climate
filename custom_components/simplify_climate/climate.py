@@ -1213,6 +1213,21 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         if not self._heating_error_active and (was_heating or self._aqara_expected != 5.0):
             self._start_aqara_operation(5.0, "cooling" if was_heating else None)
 
+    def heat_target_reached(self):
+        """Stop requesting heat at the target while keeping the valve open."""
+        if self._hvac_action == "heating":
+            self._append_monitor_log(
+                "Osiągnięto temperaturę zadaną; kończę zgłaszanie zapotrzebowania, "
+                "pozostawiam zawór otwarty"
+            )
+        # Invalidate any pending heating verification/monitoring without
+        # sending the closing command (5°C). The valve remains at 30°C.
+        self._finish_thermal_monitor()
+        self._cancel_heating_check()
+        self._hvac_action = "idle"
+        self._heating_started = None
+        self._valve_open = True
+
     def heat_start(self):
         if self._heating_error_active:
             return
@@ -1266,24 +1281,28 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             if self._current_temperature is None:
                 return
 
-            # za ciepło, zamykamy zawór
-            if (self._current_temperature >= self._target_temperature + self._histeresis):
-                # jeśli  główny zawór nadal grzeje to wyłączamy i zamykamy zawór
-                mf = self._main_heating()
-                if mf is None or mf:
-                    self.heat_stop()
-                    return
+            # Dopiero po przekroczeniu temperatury zadanej o histerezę
+            # zamykamy zawór, i tylko gdy globalne ogrzewanie nadal pracuje.
+            if (
+                self._current_temperature >= self._target_temperature + self._histeresis
+                and self._main_heating() is True
+            ):
+                self.heat_stop()
+                return
 
-            # rozpoczynamy grzenia
-            if (self._hvac_action in ["idle", "off"]):
-                if (self._current_temperature < self._target_temperature - self._histeresis):
+            # Osiągnięcie samej temperatury zadanej kończy zgłaszanie
+            # zapotrzebowania, ale nie zamyka fizycznego zaworu.
+            if (
+                self._hvac_action == "heating"
+                and self._current_temperature >= self._target_temperature
+            ):
+                self.heat_target_reached()
+                return
+
+            # Rozpoczynamy grzanie ponownie po spadku poniżej dolnego progu.
+            if self._hvac_action in ["idle", "off"]:
+                if self._current_temperature < self._target_temperature - self._histeresis:
                     self.heat_start()
-                    return
-
-            # kończymy grzać
-            if (self._hvac_action == "heating"):
-                if (self._current_temperature >= self._target_temperature):
-                    self.heat_stop()
                     return
 
             # jeśli tryb grzania a akcja off to korygujemy na idle
@@ -1320,7 +1339,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return
         if self._monitor_mode is not None:
             return
-        expected = 30.0 if self._hvac_action == "heating" else 5.0
+        # The physical valve state is independent of the current heat demand.
+        expected = 30.0 if self._valve_open is True else 5.0
         if not self._aqara_matches(expected):
             self._start_aqara_operation(expected, "heating" if expected == 30.0 else None)
 
