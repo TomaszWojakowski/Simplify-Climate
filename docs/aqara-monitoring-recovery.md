@@ -11,9 +11,28 @@ A i B nie działają jednocześnie. B może rozpocząć się dopiero po potwierd
 
 ## Wartości i źródło prawdy
 
-- Żądanie grzania: wysyłana do Aqary wartość **30°C**.
-- Brak żądania grzania: wysyłana wartość **5°C**.
+- Otwarty zawór: wysyłana do Aqary wartość **30°C**.
+- Zamknięty zawór: wysyłana do Aqary wartość **5°C**.
+- Wartość Aqary opisuje fizyczny stan zaworu, a nie bezpośrednio zapotrzebowanie pomieszczenia na ciepło.
+- Stan zgłaszania zapotrzebowania na ciepło (`hvac_action`) i stan zaworu (`valve_open`) są od siebie niezależne.
 - Stan regulatora Simplify Climate jest źródłem prawdy. Stan Aqary służy do potwierdzenia wykonania polecenia.
+
+## Regulacja po osiągnięciu temperatury zadanej
+
+- Gdy pomieszczenie grzeje i osiągnie temperaturę zadaną, przestaje zgłaszać zapotrzebowanie na ciepło (`hvac_action` przechodzi z `heating` do `idle`).
+- Samo osiągnięcie temperatury zadanej **nie zamyka zaworu**. Zawór pozostaje otwarty, a Aqara nadal ma wartość 30°C.
+- Jest to stan dogrzewania: pomieszczenie nie zgłasza już własnego zapotrzebowania, ale zawór pozostaje otwarty.
+- Zawór zostaje zamknięty dopiero po osiągnięciu temperatury zadanej + histereza **i tylko wtedy, gdy globalne ogrzewanie nadal zgłasza zapotrzebowanie** (`global_heating_entity` ma stan `on`).
+- Jeśli przy temperaturze zadanej + histereza globalne ogrzewanie nie pracuje albo jego stan jest nieznany, zawór pozostaje otwarty.
+- Gdy temperatura spadnie poniżej temperatury zadanej − histereza, pomieszczenie ponownie zgłasza zapotrzebowanie na ciepło.
+- Watchdog weryfikuje fizyczny stan zaworu na podstawie `valve_open`, a nie na podstawie samego `hvac_action`.
+
+| Warunek | `hvac_action` | Zawór / Aqara |
+|---|---|---|
+| Temperatura poniżej zadanej − histereza | `heating` | Otwarty / 30°C |
+| Osiągnięcie temperatury zadanej | `idle` | Pozostaje otwarty / 30°C |
+| Temperatura co najmniej zadana + histereza, globalne grzanie `on` | `idle` | Zamknięty / 5°C |
+| Temperatura co najmniej zadana + histereza, globalne grzanie `off` lub nieznane | `idle` | Pozostaje otwarty / 30°C |
 - Potwierdzenie dopuszcza tolerancję **±1°C**: 29–31°C dla komendy 30°C oraz 4–6°C dla komendy 5°C. Wysyłane wartości nie są zaokrąglane ani zmieniane.
 
 ## Mechanizm A — weryfikacja wartości zadanej
