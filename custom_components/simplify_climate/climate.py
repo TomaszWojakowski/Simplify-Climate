@@ -168,6 +168,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._unsub_external_temp_sensor = None
         self._external_temperature_select = None
         self._external_temperature_number = None
+        self._external_temperature_initialized = False
         self._external_temperature_lock = asyncio.Lock()
         self._external_discovery_unsub = None
         self._external_discovery_minute_retries = 0
@@ -213,12 +214,14 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             "external_climate": self._external_climate,
             "external_temperature_select": self._external_temperature_select,
             "external_temperature_input": self._external_temperature_number,
+            "external_temperature_initialized": self._external_temperature_initialized,
             "histeresis": self._histeresis,
             "heating_started": self._heating_started,
             "error": self._error,
             "error_message": self._error_message,
             "heating_check_enabled": self._heating_check_enabled,
-            "monitoring_log": list(self._monitor_log),
+            "monitoring_log": "\\n".join(self._monitor_log),
+            "monitoring_log_entries": list(self._monitor_log),
             "temperature_role": "target",
         }
 
@@ -413,6 +416,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     async def _async_setup_external_temperature(self):
         """Enable and initialize external sensing when the valve exposes both controls."""
+        self._external_temperature_initialized = False
         select_entity, number_entity = self._discover_external_temperature_controls()
         if select_entity is None or number_entity is None:
             self._logger.debug(
@@ -445,6 +449,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                         {"entity_id": select_entity, "option": "external"},
                     )
                 await self._async_write_external_temperature(self._current_temperature)
+            self._external_temperature_initialized = True
             self._logger.info(
                 "Włączono zewnętrzny pomiar temperatury dla %s; wartość początkowa %.2f°C",
                 self._external_climate,
@@ -453,6 +458,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         except asyncio.CancelledError:
             raise
         except Exception as err:
+            self._external_temperature_initialized = False
             self._logger.exception(
                 "Nie udało się uruchomić zewnętrznego pomiaru temperatury dla %s",
                 self._external_climate,
@@ -738,7 +744,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     def _append_monitor_log(self, message: str):
         """Append one diagnostic event and immediately expose it in HA."""
-        self._monitor_log.append(str(message))
+        timestamp = dt_util.now().strftime("%d.%m.%Y %H:%M:%S")
+        self._monitor_log.append(f"[{timestamp}] {str(message)}")
         self.synchronize_ha()
 
     def _reset_monitor_log(self):
