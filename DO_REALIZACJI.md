@@ -183,3 +183,24 @@ Nie wykorzystywać `generic_thermostat` jako pośredniego wykonawcy dla Simplify
 ### Zakres poza bieżącymi pracami
 
 Na obecnym etapie nie zmieniać konfiguracji ani działania istniejących wpisów. Wpis dla schodów nadal może być oznaczany jako niepoprawny, dopóki nie zostanie zaprojektowana i wdrożona obsługa wpisów bez zewnętrznej encji climate.
+
+## Uniezależnienie obsługi zewnętrznej temperatury od producentów i modeli
+
+> **Status:** plan przyszłego rozwoju. Obecny mechanizm wykrywania i obsługi encji pozostaje bez przebudowy.
+
+### Cel
+
+Zapewnić obsługę zewnętrznego pomiaru temperatury w sposób oparty na możliwościach i encjach udostępnianych przez Home Assistant, a nie na nazwie producenta, modelu urządzenia ani szczegółach konkretnej integracji.
+
+### Kierunek prac
+
+- [ ] Zdefiniować neutralny kontrakt funkcjonalny dla urządzenia udostępniającego zewnętrzny pomiar temperatury: wybór źródła pomiaru oraz encja przyjmująca wartość temperatury.
+- [ ] Wykrywać obsługiwane możliwości na podstawie domen, atrybutów i relacji encji w rejestrze Home Assistant, bez sprawdzania nazw producentów i modeli.
+- [ ] Zweryfikować, czy istniejące encje Home Assistant pozwalają opisać tę funkcję w sposób bardziej ogólny; unikać dodawania konfiguracji specyficznej dla pojedynczych urządzeń.
+- [ ] Oddzielić wykrywanie możliwości od ich wykorzystania, tak aby można było w przyszłości dodawać kolejne sposoby udostępniania zewnętrznego pomiaru bez zmian w logice regulacji.
+- [ ] Zachować dotychczasowe działanie i kompatybilność istniejących konfiguracji podczas migracji.
+- [ ] Przygotować testy dla urządzeń różnych producentów oraz urządzeń, które nie udostępniają zewnętrznego wejścia temperatury.
+
+### Zakres obecnych prac
+
+Na obecnym etapie nie przebudowywać mechanizmu wykrywania ani nie wprowadzać adapterów producentów. Zachować aktualną obsługę jako rozwiązanie przejściowe; przyszłe prace architektoniczne zaplanować i wykonać osobno.
