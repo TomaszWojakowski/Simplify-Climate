@@ -1195,23 +1195,25 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     def heat_off(self):
         was_heating = self._hvac_action == "heating"
-        if was_heating:
+        was_valve_open = self._valve_open is True or was_heating
+        if was_valve_open:
             self._reset_monitor_log()
         self._hvac_action = "off"
         self._heating_started = None
         self._valve_open = False
-        if not self._heating_error_active and (was_heating or self._aqara_expected != 5.0):
-            self._start_aqara_operation(5.0, "cooling" if was_heating else None)
+        if not self._heating_error_active and (was_valve_open or self._aqara_expected != 5.0):
+            self._start_aqara_operation(5.0, "cooling" if was_valve_open else None)
 
     def heat_stop(self):
         was_heating = self._hvac_action == "heating"
-        if was_heating:
+        was_valve_open = self._valve_open is True or was_heating
+        if was_valve_open:
             self._reset_monitor_log()
         self._hvac_action = "idle"
         self._heating_started = None
         self._valve_open = False
-        if not self._heating_error_active and (was_heating or self._aqara_expected != 5.0):
-            self._start_aqara_operation(5.0, "cooling" if was_heating else None)
+        if not self._heating_error_active and (was_valve_open or self._aqara_expected != 5.0):
+            self._start_aqara_operation(5.0, "cooling" if was_valve_open else None)
 
     def heat_target_reached(self):
         """Stop requesting heat at the target while keeping the valve open."""
