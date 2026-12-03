@@ -220,8 +220,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             "error": self._error,
             "error_message": self._error_message,
             "heating_check_enabled": self._heating_check_enabled,
-            "monitoring_log": "\\n".join(self._monitor_log),
-            "monitoring_log_entries": list(self._monitor_log),
+            "monitoring_log": list(self._monitor_log),
+            "monitoring_log_text": "\\n".join(self._monitor_log),
             "temperature_role": "target",
         }
 
