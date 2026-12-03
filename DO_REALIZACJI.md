@@ -1,5 +1,18 @@
 # Do realizacji
 
+## Regulacja po osiągnięciu temperatury zadanej (dogrzewanie)
+
+> **Status:** poprawka implementacyjna i dokumentacja przygotowane na branchu `fix/heating-after-target`. Wymaga testów na Home Assistant.
+
+- [x] Rozdzielić stan zgłaszania zapotrzebowania na ciepło (`hvac_action`) od fizycznego stanu zaworu (`valve_open`).
+- [x] Po osiągnięciu temperatury zadanej zakończyć zgłaszanie zapotrzebowania, ale pozostawić zawór otwarty (Aqara 30°C).
+- [x] Zamykać zawór dopiero przy temperaturze zadanej + histereza i potwierdzonym globalnym zapotrzebowaniu na ciepło.
+- [x] Przy wyłączonym lub nieznanym stanie globalnego ogrzewania pozostawiać zawór otwarty, także po przekroczeniu temperatury zadanej + histereza.
+- [x] Przy ponownym spadku poniżej temperatury zadanej − histereza wznowić zgłaszanie zapotrzebowania.
+- [x] Dostosować watchdog, aby kontrolował fizyczny stan zaworu, a nie wyłącznie `hvac_action`.
+- [x] Zaktualizować dokumentację Mechanizmu A/B i opisać scenariusze dogrzewania.
+- [ ] Testy na rzeczywistym Home Assistant: osiągnięcie temperatury zadanej, próg histerezy przy globalnym grzaniu on/off/unknown, ponowne zapotrzebowanie i watchdog.
+
 ## Monitoring Aqary i diagnostyka reakcji termicznej
 
 > **Status:** poprawki bezpieczeństwa i współbieżności naniesione na branch `feature/aqara-monitoring-recovery`. Szczegółowa, aktualna specyfikacja i plan testów znajdują się w [docs/aqara-monitoring-recovery.md](docs/aqara-monitoring-recovery.md).
