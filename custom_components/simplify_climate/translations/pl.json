@@ -16,6 +16,7 @@
           "temperature_sensor_entity": "Czujnik temperatury",
           "window_sensor_entity": "Czujnik otwarcia okna (opcjonalnie)",
           "global_heating_entity": "Encja globalnego zapotrzebowania na ciepło",
+          "heating_enabled_entity": "Główny włącznik ogrzewania (opcjonalnie)",
           "initial_temperature": "Temperatura początkowa"
         },
         "description": {
@@ -34,10 +35,12 @@
         },
         "data": {
           "heating_check_enabled": "Kontrola skuteczności grzania",
-          "global_heating_entity": "Encja globalnego zapotrzebowania na ciepło"
+          "global_heating_entity": "Encja globalnego zapotrzebowania na ciepło",
+          "heating_enabled_entity": "Główny włącznik ogrzewania (opcjonalnie)",
+          "log_level": "Poziom logowania"
         },
         "description": {
-          "init": "Włącz lub wyłącz automatyczną kontrolę skuteczności ogrzewania oraz wskaż źródło globalnego zapotrzebowania na ciepło."
+          "init": "Włącz lub wyłącz automatyczną kontrolę skuteczności ogrzewania, wskaż źródło globalnego zapotrzebowania na ciepło i wybierz szczegółowość logów."
         }
       }
     }

@@ -9,6 +9,7 @@ from homeassistant.helpers.selector import selector
 from .const import (
     DEFAULT_HEATING_CHECK_ENABLED,
     DEFAULT_INITIAL_TEMPERATURE,
+    DEFAULT_LOG_LEVEL,
     DOMAIN,
 )
 
@@ -33,12 +34,13 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "temperature_sensor_entity": "sensor",
                 "window_sensor_entity": "binary_sensor",
                 "global_heating_entity": "binary_sensor",
+                "heating_enabled_entity": "input_boolean",
             }
 
             for field, expected_domain in entities.items():
                 entity_id = user_input.get(field)
                 if not entity_id:
-                    if field == "window_sensor_entity":
+                    if field in ("window_sensor_entity", "heating_enabled_entity"):
                         continue
                     errors[field] = "entity_not_found"
                     continue
@@ -112,6 +114,9 @@ class SimplifyClimateConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required("global_heating_entity"): selector(
                     {"entity": {"domain": "binary_sensor"}}
                 ),
+                vol.Optional("heating_enabled_entity"): selector(
+                    {"entity": {"domain": "input_boolean"}}
+                ),
                 vol.Required(
                     "initial_temperature",
                     default=DEFAULT_INITIAL_TEMPERATURE,
@@ -143,6 +148,21 @@ class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
         """Manage options for an existing config entry."""
         if user_input is not None:
             global_heating_entity = user_input.get("global_heating_entity")
+            heating_enabled_entity = user_input.get("heating_enabled_entity") or None
+            if heating_enabled_entity:
+                if heating_enabled_entity.partition(".")[0] != "input_boolean":
+                    return self.async_show_form(
+                        step_id="init",
+                        data_schema=self._get_options_schema(),
+                        errors={"heating_enabled_entity": "invalid_entity_domain"},
+                    )
+                if self.hass.states.get(heating_enabled_entity) is None:
+                    return self.async_show_form(
+                        step_id="init",
+                        data_schema=self._get_options_schema(),
+                        errors={"heating_enabled_entity": "entity_not_found"},
+                    )
+
             if global_heating_entity:
                 if global_heating_entity.partition(".")[0] != "binary_sensor":
                     return self.async_show_form(
@@ -157,6 +177,9 @@ class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
                         errors={"global_heating_entity": "entity_not_found"},
                     )
 
+            # Persist None explicitly when the optional selector is cleared,
+            # so an old value in config_entry.data is not used as a fallback.
+            user_input["heating_enabled_entity"] = heating_enabled_entity
             return self.async_create_entry(title="", data=user_input)
 
         return self.async_show_form(
@@ -170,17 +193,46 @@ class SimplifyClimateOptionsFlow(config_entries.OptionsFlow):
             "global_heating_entity",
             self.config_entry.data.get("global_heating_entity"),
         )
-        return vol.Schema(
-            {
-                vol.Optional(
-                    "heating_check_enabled",
-                    default=self.config_entry.options.get(
-                        "heating_check_enabled", DEFAULT_HEATING_CHECK_ENABLED
-                    ),
-                ): bool,
-                vol.Optional(
-                    "global_heating_entity",
-                    default=current_global_heating_entity,
-                ): selector({"entity": {"domain": "binary_sensor"}}),
-            }
+        current_heating_enabled_entity = self.config_entry.options.get(
+            "heating_enabled_entity",
+            self.config_entry.data.get("heating_enabled_entity"),
         )
+
+        schema = {
+            vol.Optional(
+                "heating_check_enabled",
+                default=self.config_entry.options.get(
+                    "heating_check_enabled", DEFAULT_HEATING_CHECK_ENABLED
+                ),
+            ): bool,
+            vol.Optional(
+                "global_heating_entity",
+                default=current_global_heating_entity,
+            ): selector({"entity": {"domain": "binary_sensor"}}),
+            vol.Optional(
+                "log_level",
+                default=self.config_entry.options.get("log_level", DEFAULT_LOG_LEVEL),
+            ): selector({
+                "select": {
+                    "options": [
+                        {"value": "ERROR", "label": "ERROR"},
+                        {"value": "WARNING", "label": "WARNING"},
+                        {"value": "INFO", "label": "INFO"},
+                        {"value": "DEBUG", "label": "DEBUG"},
+                    ],
+                    "mode": "dropdown",
+                }
+            }),
+        }
+
+        if current_heating_enabled_entity:
+            schema[vol.Optional(
+                "heating_enabled_entity",
+                default=current_heating_enabled_entity,
+            )] = selector({"entity": {"domain": "input_boolean"}})
+        else:
+            schema[vol.Optional("heating_enabled_entity")] = selector(
+                {"entity": {"domain": "input_boolean"}}
+            )
+
+        return vol.Schema(schema)
