@@ -1,5 +1,7 @@
 # Monitoring i odzyskiwanie komunikacji z termostatem Aqara
 
+> Ten dokument opisuje mechanizmy diagnostyczne i odzyskiwania dla ścieżki sterowania termostatem Aqara. Nie należy traktować wartości poleceń ani szczegółów komunikacji jako uniwersalnych dla każdego urządzenia obsługiwanego przez Home Assistant. Ogólną konfigurację integracji opisuje [dokumentacja konfiguracji](configuration.md), a przegląd projektu znajduje się w [README](../README.md).
+
 ## Cel i zakres
 
 Mechanizm działa niezależnie dla każdego termostatu Simplify Climate. Rozróżnia dwa problemy:

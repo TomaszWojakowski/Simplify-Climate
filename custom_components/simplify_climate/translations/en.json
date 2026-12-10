@@ -1,0 +1,48 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This thermostat is already configured in Simplify Climate."
+    },
+    "step": {
+      "user": {
+        "error": {
+          "entity_not_found": "The selected entity does not exist or is currently unavailable in Home Assistant.",
+          "invalid_entity_domain": "The selected entity belongs to an invalid domain.",
+          "invalid_initial_temperature": "The initial temperature must be between 5 and 30°C in 0.5°C increments."
+        },
+        "data": {
+          "name": "Instance name",
+          "climate_entity": "Thermostat entity",
+          "temperature_sensor_entity": "Room temperature sensor",
+          "window_sensor_entity": "Window contact sensor (optional)",
+          "global_heating_entity": "Global heating demand entity",
+          "heating_enabled_entity": "Main heating enable switch (optional)",
+          "initial_temperature": "Initial temperature"
+        },
+        "description": {
+          "user": "Select the Home Assistant entities used by this Simplify Climate instance."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Simplify Climate settings",
+        "error": {
+          "invalid_entity_domain": "The selected entity belongs to an invalid domain.",
+          "entity_not_found": "The selected entity does not exist or is currently unavailable in Home Assistant."
+        },
+        "data": {
+          "heating_check_enabled": "Heating performance monitoring",
+          "global_heating_entity": "Global heating demand entity",
+          "heating_enabled_entity": "Main heating enable switch (optional)",
+          "log_level": "Log level"
+        },
+        "description": {
+          "init": "Enable or disable automatic heating performance monitoring, select the global heating demand entity, and choose the log verbosity."
+        }
+      }
+    }
+  }
+}
