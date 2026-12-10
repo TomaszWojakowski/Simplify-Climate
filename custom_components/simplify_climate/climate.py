@@ -168,6 +168,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         self._unsub_external_temp_sensor = None
         self._external_temperature_select = None
         self._external_temperature_number = None
+        self._external_temperature_initialized = False
         self._external_temperature_lock = asyncio.Lock()
         self._external_discovery_unsub = None
         self._external_discovery_minute_retries = 0
@@ -213,12 +214,14 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             "external_climate": self._external_climate,
             "external_temperature_select": self._external_temperature_select,
             "external_temperature_input": self._external_temperature_number,
+            "external_temperature_initialized": self._external_temperature_initialized,
             "histeresis": self._histeresis,
             "heating_started": self._heating_started,
             "error": self._error,
             "error_message": self._error_message,
             "heating_check_enabled": self._heating_check_enabled,
             "monitoring_log": list(self._monitor_log),
+            "monitoring_log_text": "\\n".join(self._monitor_log),
             "temperature_role": "target",
         }
 
@@ -413,6 +416,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     async def _async_setup_external_temperature(self):
         """Enable and initialize external sensing when the valve exposes both controls."""
+        self._external_temperature_initialized = False
         select_entity, number_entity = self._discover_external_temperature_controls()
         if select_entity is None or number_entity is None:
             self._logger.debug(
@@ -445,6 +449,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
                         {"entity_id": select_entity, "option": "external"},
                     )
                 await self._async_write_external_temperature(self._current_temperature)
+            self._external_temperature_initialized = True
             self._logger.info(
                 "Włączono zewnętrzny pomiar temperatury dla %s; wartość początkowa %.2f°C",
                 self._external_climate,
@@ -453,6 +458,7 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
         except asyncio.CancelledError:
             raise
         except Exception as err:
+            self._external_temperature_initialized = False
             self._logger.exception(
                 "Nie udało się uruchomić zewnętrznego pomiaru temperatury dla %s",
                 self._external_climate,
@@ -738,7 +744,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     def _append_monitor_log(self, message: str):
         """Append one diagnostic event and immediately expose it in HA."""
-        self._monitor_log.append(str(message))
+        timestamp = dt_util.now().strftime("%d.%m.%Y %H:%M:%S")
+        self._monitor_log.append(f"[{timestamp}] {str(message)}")
         self.synchronize_ha()
 
     def _reset_monitor_log(self):
@@ -1195,23 +1202,40 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
 
     def heat_off(self):
         was_heating = self._hvac_action == "heating"
-        if was_heating:
+        was_valve_open = self._valve_open is True or was_heating
+        if was_valve_open:
             self._reset_monitor_log()
         self._hvac_action = "off"
         self._heating_started = None
         self._valve_open = False
-        if not self._heating_error_active and (was_heating or self._aqara_expected != 5.0):
-            self._start_aqara_operation(5.0, "cooling" if was_heating else None)
+        if not self._heating_error_active and (was_valve_open or self._aqara_expected != 5.0):
+            self._start_aqara_operation(5.0, "cooling" if was_valve_open else None)
 
     def heat_stop(self):
         was_heating = self._hvac_action == "heating"
-        if was_heating:
+        was_valve_open = self._valve_open is True or was_heating
+        if was_valve_open:
             self._reset_monitor_log()
         self._hvac_action = "idle"
         self._heating_started = None
         self._valve_open = False
-        if not self._heating_error_active and (was_heating or self._aqara_expected != 5.0):
-            self._start_aqara_operation(5.0, "cooling" if was_heating else None)
+        if not self._heating_error_active and (was_valve_open or self._aqara_expected != 5.0):
+            self._start_aqara_operation(5.0, "cooling" if was_valve_open else None)
+
+    def heat_target_reached(self):
+        """Stop requesting heat at the target while keeping the valve open."""
+        if self._hvac_action == "heating":
+            self._append_monitor_log(
+                "Osiągnięto temperaturę zadaną; kończę zgłaszanie zapotrzebowania, "
+                "pozostawiam zawór otwarty"
+            )
+        # Invalidate any pending heating verification/monitoring without
+        # sending the closing command (5°C). The valve remains at 30°C.
+        self._finish_thermal_monitor()
+        self._cancel_heating_check()
+        self._hvac_action = "idle"
+        self._heating_started = None
+        self._valve_open = True
 
     def heat_start(self):
         if self._heating_error_active:
@@ -1266,24 +1290,28 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             if self._current_temperature is None:
                 return
 
-            # za ciepło, zamykamy zawór
-            if (self._current_temperature >= self._target_temperature + self._histeresis):
-                # jeśli  główny zawór nadal grzeje to wyłączamy i zamykamy zawór
-                mf = self._main_heating()
-                if mf is None or mf:
-                    self.heat_stop()
-                    return
+            # Dopiero po przekroczeniu temperatury zadanej o histerezę
+            # zamykamy zawór, i tylko gdy globalne ogrzewanie nadal pracuje.
+            if (
+                self._current_temperature >= self._target_temperature + self._histeresis
+                and self._main_heating() is True
+            ):
+                self.heat_stop()
+                return
 
-            # rozpoczynamy grzenia
-            if (self._hvac_action in ["idle", "off"]):
-                if (self._current_temperature < self._target_temperature - self._histeresis):
+            # Osiągnięcie samej temperatury zadanej kończy zgłaszanie
+            # zapotrzebowania, ale nie zamyka fizycznego zaworu.
+            if (
+                self._hvac_action == "heating"
+                and self._current_temperature >= self._target_temperature
+            ):
+                self.heat_target_reached()
+                return
+
+            # Rozpoczynamy grzanie ponownie po spadku poniżej dolnego progu.
+            if self._hvac_action in ["idle", "off"]:
+                if self._current_temperature < self._target_temperature - self._histeresis:
                     self.heat_start()
-                    return
-
-            # kończymy grzać
-            if (self._hvac_action == "heating"):
-                if (self._current_temperature >= self._target_temperature):
-                    self.heat_stop()
                     return
 
             # jeśli tryb grzania a akcja off to korygujemy na idle
@@ -1320,7 +1348,8 @@ class SimplifyClimate(RestoreEntity, ClimateEntity):
             return
         if self._monitor_mode is not None:
             return
-        expected = 30.0 if self._hvac_action == "heating" else 5.0
+        # The physical valve state is independent of the current heat demand.
+        expected = 30.0 if self._valve_open is True else 5.0
         if not self._aqara_matches(expected):
             self._start_aqara_operation(expected, "heating" if expected == 30.0 else None)
 

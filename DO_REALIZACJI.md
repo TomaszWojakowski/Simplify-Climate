@@ -1,5 +1,18 @@
 # Do realizacji
 
+## Regulacja po osiągnięciu temperatury zadanej (dogrzewanie)
+
+> **Status:** poprawka implementacyjna i dokumentacja przygotowane na branchu `fix/heating-after-target`. Wymaga testów na Home Assistant.
+
+- [x] Rozdzielić stan zgłaszania zapotrzebowania na ciepło (`hvac_action`) od fizycznego stanu zaworu (`valve_open`).
+- [x] Po osiągnięciu temperatury zadanej zakończyć zgłaszanie zapotrzebowania, ale pozostawić zawór otwarty (Aqara 30°C).
+- [x] Zamykać zawór dopiero przy temperaturze zadanej + histereza i potwierdzonym globalnym zapotrzebowaniu na ciepło.
+- [x] Przy wyłączonym lub nieznanym stanie globalnego ogrzewania pozostawiać zawór otwarty, także po przekroczeniu temperatury zadanej + histereza.
+- [x] Przy ponownym spadku poniżej temperatury zadanej − histereza wznowić zgłaszanie zapotrzebowania.
+- [x] Dostosować watchdog, aby kontrolował fizyczny stan zaworu, a nie wyłącznie `hvac_action`.
+- [x] Zaktualizować dokumentację Mechanizmu A/B i opisać scenariusze dogrzewania.
+- [ ] Testy na rzeczywistym Home Assistant: osiągnięcie temperatury zadanej, próg histerezy przy globalnym grzaniu on/off/unknown, ponowne zapotrzebowanie i watchdog.
+
 ## Monitoring Aqary i diagnostyka reakcji termicznej
 
 > **Status:** poprawki bezpieczeństwa i współbieżności naniesione na branch `feature/aqara-monitoring-recovery`. Szczegółowa, aktualna specyfikacja i plan testów znajdują się w [docs/aqara-monitoring-recovery.md](docs/aqara-monitoring-recovery.md).
@@ -170,3 +183,24 @@ Nie wykorzystywać `generic_thermostat` jako pośredniego wykonawcy dla Simplify
 ### Zakres poza bieżącymi pracami
 
 Na obecnym etapie nie zmieniać konfiguracji ani działania istniejących wpisów. Wpis dla schodów nadal może być oznaczany jako niepoprawny, dopóki nie zostanie zaprojektowana i wdrożona obsługa wpisów bez zewnętrznej encji climate.
+
+## Uniezależnienie obsługi zewnętrznej temperatury od producentów i modeli
+
+> **Status:** plan przyszłego rozwoju. Obecny mechanizm wykrywania i obsługi encji pozostaje bez przebudowy.
+
+### Cel
+
+Zapewnić obsługę zewnętrznego pomiaru temperatury w sposób oparty na możliwościach i encjach udostępnianych przez Home Assistant, a nie na nazwie producenta, modelu urządzenia ani szczegółach konkretnej integracji.
+
+### Kierunek prac
+
+- [ ] Zdefiniować neutralny kontrakt funkcjonalny dla urządzenia udostępniającego zewnętrzny pomiar temperatury: wybór źródła pomiaru oraz encja przyjmująca wartość temperatury.
+- [ ] Wykrywać obsługiwane możliwości na podstawie domen, atrybutów i relacji encji w rejestrze Home Assistant, bez sprawdzania nazw producentów i modeli.
+- [ ] Zweryfikować, czy istniejące encje Home Assistant pozwalają opisać tę funkcję w sposób bardziej ogólny; unikać dodawania konfiguracji specyficznej dla pojedynczych urządzeń.
+- [ ] Oddzielić wykrywanie możliwości od ich wykorzystania, tak aby można było w przyszłości dodawać kolejne sposoby udostępniania zewnętrznego pomiaru bez zmian w logice regulacji.
+- [ ] Zachować dotychczasowe działanie i kompatybilność istniejących konfiguracji podczas migracji.
+- [ ] Przygotować testy dla urządzeń różnych producentów oraz urządzeń, które nie udostępniają zewnętrznego wejścia temperatury.
+
+### Zakres obecnych prac
+
+Na obecnym etapie nie przebudowywać mechanizmu wykrywania ani nie wprowadzać adapterów producentów. Zachować aktualną obsługę jako rozwiązanie przejściowe; przyszłe prace architektoniczne zaplanować i wykonać osobno.
