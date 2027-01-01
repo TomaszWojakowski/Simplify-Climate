@@ -21,13 +21,16 @@ Na tym etapie dokumentuje się wyłącznie projekt. Nie należy wprowadzać zmia
 
 | Parametr | Wartość |
 |---|---:|
-| Domyślny próg zmniejszenia trendu | **0,1°C / 30 min** |
+| Domyślny próg zmniejszenia trendu względem trendu odniesienia | **0,1°C / 30 min** |
+| Strefa trendu uznawanego za zerowy | **od −0,2 do +0,2°C / 30 min** |
 | Interwał ponownej próby zamknięcia zaworu | **30 minut** |
 | Czas do automatycznego skasowania błędu krytycznego i kolejnego cyklu odzyskiwania | **2 godziny** |
 | Maksymalna liczba cykli odzyskiwania | **3** |
 | Pomiary wykorzystywane do analizy trendu | Obecny mechanizm pomiarów 0/10/30 min |
 
 Próg zmniejszenia trendu musi być parametrem integracji konfigurowanym **osobno dla każdego termostatu**. Wartość domyślna dla nowych i nieposiadających własnej wartości konfiguracji termostatów wynosi **0,1°C/30 min**.
+
+Strefa trendu zerowego jest na tym etapie wspólną, stałą wartością dla wszystkich termostatów: od **−0,2 do +0,2°C/30 min**. Nie dodawać dla niej osobnego parametru konfiguracyjnego.
 
 Interwały 30 minut i 2 godziny oraz limit trzech cykli są ustalonymi wartościami projektu.
 
@@ -46,19 +49,22 @@ Potwierdzenie zamknięcia zaworu jest punktem odniesienia dla rozpoczęcia obser
 Podstawą oceny jest zmiana trendu temperatury, a nie wymaganie, aby temperatura bezwzględnie zaczęła spadać.
 
 - Wykorzystać obecny mechanizm pomiarów i analizy w punktach 0/10/30 minut.
-- Porównywać trend po zamknięciu zaworu z trendem odniesienia z początku monitorowania.
-- Za wystarczającą reakcję uznać zmniejszenie trendu o wartość równą lub większą od skonfigurowanego progu.
-- Próg jest wyrażony jako zmiana trendu w przeliczeniu na 30 minut.
-- Domyślnie wymagane zmniejszenie wynosi 0,1°C/30 min.
-- Po stwierdzeniu odpowiedniej zmiany trendu zakończyć diagnostykę jako prawidłową.
+- Ustalić trend odniesienia na początku monitorowania i zachować go przez cały cykl diagnostyczny. Nie przesuwać punktu odniesienia przy kolejnych pomiarach i nie porównywać wyłącznie z poprzednim pomiarem.
+- Ponieważ pojedynczy pomiar w chwili 0 nie pozwala wyznaczyć trendu, trend odniesienia wyznaczyć z pierwszego dostępnego przedziału pomiarowego po rozpoczęciu monitorowania (domyślnie 0–10 min). Kolejne trendy obliczać w tych samych jednostkach, jako zmianę temperatury przeliczoną na 30 minut.
+- Diagnostykę uznać za zakończoną prawidłowo, gdy spełniony jest **co najmniej jeden** z dwóch warunków:
+  1. aktualny trend jest mniejszy od trendu odniesienia o wartość równą lub większą od skonfigurowanego progu;
+  2. aktualny trend znajduje się w strefie trendu zerowego, czyli od **−0,2 do +0,2°C/30 min** (włącznie).
+- Próg zmniejszenia trendu jest wyrażony jako zmiana trendu w przeliczeniu na 30 minut. Domyślnie wymagane zmniejszenie wynosi 0,1°C/30 min.
+- Strefa zerowa jest wspólna dla wszystkich termostatów i nie jest osobnym parametrem konfiguracyjnym.
+- Po spełnieniu któregokolwiek z powyższych warunków zakończyć diagnostykę jako prawidłową.
 
-Przykład: trend początkowy wynosi +0,6°C/30 min, a późniejszy +0,5°C/30 min. Zmniejszenie o 0,1°C/30 min spełnia domyślne kryterium, mimo że temperatura nadal rośnie.
+Przykład: trend odniesienia wynosi +0,6°C/30 min, a późniejszy +0,5°C/30 min. Zmniejszenie o 0,1°C/30 min spełnia domyślne kryterium, mimo że temperatura nadal rośnie. Niezależnie od tego, trend +0,1°C/30 min spełnia kryterium strefy zerowej.
 
 Szczegóły obliczania trendu powinny bazować na istniejącym kodzie i pomiarach. Przed implementacją należy sprawdzić, jak obecnie wyznaczane są wartości trendu, aby nowy próg był porównywany w spójnych jednostkach i przedziałach czasu.
 
 ### 3.3. Dalsze działanie diagnostyki
 
-Jeżeli trend nie zmniejszył się o wymagany próg:
+Jeżeli nie jest spełniony żaden z dwóch warunków prawidłowego zakończenia (zmniejszenie względem trendu odniesienia ani osiągnięcie strefy zerowej):
 - diagnostyka pozostaje aktywna;
 - **nie zgłasza się błędu** i nie ustawia dodatkowego stanu błędu;
 - termostat nie jest blokowany z powodu samego braku reakcji termicznej po wyłączeniu;
@@ -159,9 +165,12 @@ Wymagania:
 
 | Scenariusz | Oczekiwane zachowanie |
 |---|---|
-| Po zamknięciu zaworu temperatura nadal rośnie, ale trend zmniejsza się o co najmniej 0,1°C/30 min | Diagnostyka kończy się prawidłowo |
-| Trend zmniejsza się o mniej niż skonfigurowany próg | Diagnostyka trwa, bez zgłaszania błędu |
+| Po zamknięciu zaworu temperatura nadal rośnie, ale trend zmniejsza się względem trendu odniesienia o co najmniej 0,1°C/30 min | Diagnostyka kończy się prawidłowo |
+| Trend osiąga strefę od −0,2 do +0,2°C/30 min, nawet jeśli nie zmniejszył się względem trendu odniesienia o skonfigurowany próg | Diagnostyka kończy się prawidłowo |
+| Trend nie zmniejsza się względem trendu odniesienia o skonfigurowany próg i pozostaje poza strefą zerową | Diagnostyka trwa, bez zgłaszania błędu |
 | Dla termostatu ustawiono indywidualny próg | Diagnostyka używa wartości tego termostatu, a nie wartości innego pomieszczenia |
+| Kolejne pomiary wykazują niewielkie, stopniowe zmniejszanie trendu | Każdy pomiar jest porównywany z niezmiennym trendem odniesienia z początku monitorowania, a nie tylko z poprzednim pomiarem |
+| Trend odniesienia nie jest dostępny w chwili 0 | Jest wyznaczany z pierwszego dostępnego przedziału pomiarowego (domyślnie 0–10 min) |
 | Diagnostyka wyłączenia nadal trwa po 30 minutach | Wykonywana jest próba otwarcia i ponownego zamknięcia zaworu |
 | Podczas oczekiwania na reset pojawia się zapotrzebowanie | Diagnostyka wyłączenia zostaje przerwana; normalne sterowanie ma pierwszeństwo |
 | Zawór pozostaje otwarty w stanie fioletowym | Działa ten sam mechanizm analizy trendu; brak osobnego błędu |
