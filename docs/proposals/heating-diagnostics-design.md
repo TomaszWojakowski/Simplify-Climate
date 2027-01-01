@@ -162,7 +162,7 @@ Wymagania:
 - licznik cykli odzyskiwania może być przechowywany wyłącznie w pamięci i nie musi przetrwać restartu HA.
 
 
-## 9. Diagnostyka i weryfikacja działania przez MCP
+## 8. Diagnostyka i weryfikacja działania przez MCP
 
 Celem jest umożliwienie późniejszej analizy rzeczywistego działania integracji na podstawie danych dostępnych przez połączenie MCP z Home Assistantem. MCP ma pomagać w odczycie stanu i odtworzeniu przebiegu zdarzeń, ale nie zastępuje testów automatycznych ani pełnej historii Recorder.
 
@@ -251,7 +251,7 @@ W dokumentacji integracji należy opisać, jakie encje i filtry logów należy o
 - Analiza przez MCP jest traktowana jako weryfikacja zaobserwowanego przebiegu, a nie dowód poprawności wszystkich możliwych scenariuszy.
 
 
-## 10. Scenariusze testowe
+## 9. Scenariusze testowe
 
 | Scenariusz | Oczekiwane zachowanie |
 |---|---|
@@ -272,7 +272,7 @@ W dokumentacji integracji należy opisać, jakie encje i filtry logów należy o
 | Wykorzystano trzy cykle odzyskiwania | Brak kolejnych automatycznych prób; błąd pozostaje aktywny |
 | HA zostaje uruchomiony ponownie | Licznik cykli może zostać wyzerowany; nie jest wymagane trwałe przechowywanie |
 
-## 11. Poza zakresem
+## 10. Poza zakresem
 
 W ramach tej zmiany nie modyfikować:
 - normalnego algorytmu sterowania zaworem;
@@ -282,7 +282,7 @@ W ramach tej zmiany nie modyfikować:
 - istniejących nazw encji i sposobu prezentacji na dashboardzie;
 - innych elementów integracji niezwiązanych z opisanym projektem.
 
-## 12. Etapowanie
+## 11. Etapowanie
 
 1. Weryfikacja niniejszego dokumentu przez użytkownika.
 2. Dopiero po akceptacji – analiza szczegółów implementacyjnych w istniejącym kodzie.
