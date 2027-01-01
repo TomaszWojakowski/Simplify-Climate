@@ -161,7 +161,97 @@ Wymagania:
 - dodać próg trendu do parametrów integracji osobno dla każdego termostatu, z domyślną wartością 0,1°C/30 min;
 - licznik cykli odzyskiwania może być przechowywany wyłącznie w pamięci i nie musi przetrwać restartu HA.
 
-## 8. Scenariusze testowe
+
+## 9. Diagnostyka i weryfikacja działania przez MCP
+
+Celem jest umożliwienie późniejszej analizy rzeczywistego działania integracji na podstawie danych dostępnych przez połączenie MCP z Home Assistantem. MCP ma pomagać w odczycie stanu i odtworzeniu przebiegu zdarzeń, ale nie zastępuje testów automatycznych ani pełnej historii Recorder.
+
+### 9.1. Atrybut debug – bieżący stan diagnostyki
+
+Rozszerzyć istniejące informacje debug o spójny zestaw danych pozwalający określić, co termostat aktualnie robi i dlaczego. Nie tworzyć nieograniczonej listy zdarzeń w atrybutach encji.
+
+W miarę możliwości snapshot debug powinien zawierać:
+
+- wersję integracji;
+- aktualną fazę diagnostyki, np. `idle`, `heating_check`, `cooling_monitor`, `valve_reset`, `critical_error_recovery`;
+- powód rozpoczęcia bieżącej operacji;
+- czas rozpoczęcia i identyfikator operacji/generacji;
+- ostatnią zakończoną operację i jej wynik;
+- temperaturę początkową, trend odniesienia, aktualny trend i czas pomiaru;
+- skonfigurowany próg zmniejszenia trendu oraz stałą strefę zerową;
+- informację, który warunek zakończenia diagnostyki został spełniony albo dlaczego jest ona kontynuowana;
+- ostatnią komendę wysłaną do Aqary, oczekiwaną nastawę, wynik i czas potwierdzenia;
+- informację o stanie i terminie kolejnej próby resetu zaworu;
+- licznik cykli automatycznego odzyskiwania, limit oraz termin kolejnej próby;
+- ostatnią decyzję diagnostyczną i jej uzasadnienie.
+
+Nazwy pól i wartości faz powinny być stabilne i jednoznaczne, aby można je było analizować automatycznie. Wartości liczbowe powinny mieć jawne jednostki albo być opisane nazwami pól wskazującymi jednostkę.
+
+Snapshot ma przedstawiać stan aktualny, a po zakończeniu operacji zachowywać krótkie podsumowanie ostatniej zakończonej operacji. Nie przechowywać w nim pełnej, rosnącej historii zdarzeń.
+
+### 9.2. Logi zdarzeń
+
+Dodać uporządkowane logowanie istotnych zdarzeń diagnostycznych. Logi powinny umożliwiać odtworzenie kolejności działań i decyzji bez konieczności polegania na historii zmian atrybutów encji.
+
+Przykładowe zdarzenia:
+
+- rozpoczęcie i zakończenie monitorowania;
+- wysłanie polecenia do Aqary;
+- potwierdzenie lub brak potwierdzenia polecenia;
+- wykonanie pomiaru temperatury;
+- obliczenie trendu odniesienia i kolejnych trendów;
+- decyzja o kontynuowaniu lub prawidłowym zakończeniu diagnostyki wraz z powodem;
+- rozpoczęcie, wynik i niepowodzenie resetu zaworu;
+- przerwanie diagnostyki z powodu nowego zapotrzebowania lub normalnego sterowania;
+- wykrycie błędu krytycznego;
+- zaplanowanie, wykonanie i wynik automatycznej próby odzyskiwania;
+- wyczerpanie limitu automatycznych prób.
+
+Każdy wpis dotyczący operacji powinien, zależnie od dostępności, zawierać:
+
+- znacznik czasu;
+- stabilną nazwę zdarzenia;
+- identyfikator encji/termostatu;
+- identyfikator operacji i numer generacji, aby można było odróżnić aktualne operacje od anulowanych lub nieaktualnych timerów;
+- fazę diagnostyki;
+- istotne wartości wejściowe i wynik decyzji;
+- krótki, jednoznaczny powód decyzji.
+
+Nie logować cyklicznie każdej sekundy ani danych niezwiązanych z diagnostyką. Logi mają być wystarczająco szczegółowe do analizy, ale nie mogą generować nadmiernej liczby wpisów.
+
+### 9.3. Poziomy logowania
+
+- **INFO** – istotne przejścia stanów, rozpoczęcie i zakończenie operacji, wysłanie i potwierdzenie poleceń, wykrycie błędu, decyzje o odzyskiwaniu oraz wynik prób.
+- **DEBUG** – szczegółowe próbki temperatury, obliczenia trendów, wartości progów i dodatkowe informacje potrzebne do analizy algorytmu.
+
+Najważniejsze zdarzenia muszą być dostępne na poziomie INFO, aby diagnostyka nie wymagała stałego włączania globalnego DEBUG. Szczegółowe dane pomiarowe i obliczeniowe mogą pozostać na poziomie DEBUG.
+
+Logowanie powinno używać loggera integracji, tak aby można je było filtrować po `simplify_climate`. Nie zapisywać tokenów, haseł ani innych danych uwierzytelniających.
+
+### 9.4. Ograniczenia i sposób analizy przez MCP
+
+Przez MCP można odczytać bieżące stany i atrybuty encji oraz dostępne logi Home Assistanta, w tym wpisy INFO i DEBUG z określonego przedziału czasu. Dostępne statystyki historii nie są równoważne pełnej historii zmian wszystkich encji.
+
+Dlatego:
+- bieżący snapshot debug służy do sprawdzenia aktualnej fazy i parametrów;
+- logi integracji służą do odtworzenia kolejności zdarzeń w dostępnym okresie;
+- historia/statystyki HA mogą być materiałem uzupełniającym, jeśli dana encja je udostępnia;
+- brak wpisu w logach nie może być automatycznie traktowany jako dowód, że zdarzenie nie wystąpiło, jeżeli logowanie lub retencja nie zapewniają takiej gwarancji.
+
+W dokumentacji integracji należy opisać, jakie encje i filtry logów należy odczytać podczas analizy problemu oraz jakie ograniczenia ma taka analiza.
+
+### 9.5. Kryteria akceptacji diagnostyki
+
+- Z bieżących atrybutów debug można ustalić fazę, parametry i ostatnią decyzję diagnostyczną.
+- Z logów można odtworzyć kolejność kluczowych działań dla pojedynczej operacji.
+- Identyfikator operacji/generacji pozwala rozpoznać anulowane lub nieaktualne timery.
+- Wpisy INFO wystarczają do odtworzenia głównych przejść i wyników bez włączania DEBUG.
+- Wpisy DEBUG pozwalają przeanalizować próbki temperatury i obliczenia trendu.
+- Logowanie nie tworzy nieograniczonej historii w atrybutach encji i nie ujawnia danych poufnych.
+- Analiza przez MCP jest traktowana jako weryfikacja zaobserwowanego przebiegu, a nie dowód poprawności wszystkich możliwych scenariuszy.
+
+
+## 10. Scenariusze testowe
 
 | Scenariusz | Oczekiwane zachowanie |
 |---|---|
@@ -182,7 +272,7 @@ Wymagania:
 | Wykorzystano trzy cykle odzyskiwania | Brak kolejnych automatycznych prób; błąd pozostaje aktywny |
 | HA zostaje uruchomiony ponownie | Licznik cykli może zostać wyzerowany; nie jest wymagane trwałe przechowywanie |
 
-## 9. Poza zakresem
+## 11. Poza zakresem
 
 W ramach tej zmiany nie modyfikować:
 - normalnego algorytmu sterowania zaworem;
@@ -192,7 +282,7 @@ W ramach tej zmiany nie modyfikować:
 - istniejących nazw encji i sposobu prezentacji na dashboardzie;
 - innych elementów integracji niezwiązanych z opisanym projektem.
 
-## 10. Etapowanie
+## 12. Etapowanie
 
 1. Weryfikacja niniejszego dokumentu przez użytkownika.
 2. Dopiero po akceptacji – analiza szczegółów implementacyjnych w istniejącym kodzie.
